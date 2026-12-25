@@ -257,6 +257,23 @@ func TestFor_StatsGeoIP(t *testing.T) {
 	assert.NotContains(t, p.For(NetworkFlow), attr.DstCountry)
 }
 
+// The peer service of a flow is the one at its destination, which is not always its server, so
+// only spans use server.service.name.
+func TestFor_PeerServiceNames(t *testing.T) {
+	p, err := NewAttrSelector(GroupKubernetes|GroupTraces, &SelectorConfig{SelectionCfg: Selection{
+		"*": InclusionLists{Include: []string{"service.peer.*", "server.service.*"}},
+	}})
+	require.NoError(t, err)
+
+	assert.Equal(t, []attr.Name{"server.service.name"}, p.For(Traces))
+	for _, metric := range []Name{
+		NetworkFlow, NetworkFlowPackets, NetworkInterZone,
+		StatTCPRtt, StatTCPFailedConnections, StatTCPRetransmits, StatTCPIo, StatTCPSuccessfulConnections, StatTCPResets,
+	} {
+		assert.Equal(t, []attr.Name{"service.peer.name", "service.peer.namespace"}, p.For(metric), metric.Section)
+	}
+}
+
 func TestFor_KubeDisabled(t *testing.T) {
 	p, err := NewAttrSelector(0, &SelectorConfig{
 		SelectionCfg: Selection{

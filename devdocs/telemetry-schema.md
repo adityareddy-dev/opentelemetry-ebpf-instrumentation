@@ -99,6 +99,11 @@ metrics:
           - http.client.request.duration
           - http.client.request.body.size
           - http.client.response.body.size
+spans:
+  changes:
+    - rename_attributes:
+        attribute_map:
+          service.peer.name: server.service.name
 ```
 
 ### Pending release notes
@@ -179,6 +184,17 @@ section empty once drained.
   As in semconv, `url.template` is on by default on the two body-size metrics but opt-in on
   `http.client.request.duration`, so client duration series no longer split by route unless
   `url.template` is selected.
+- Client spans name the service they call in the opt-in `server.service.name` attribute instead
+  of `service.peer.name`, which semantic conventions v1.45.0 deprecate. The value is the same, and
+  the transformation above records the rename for OTLP. An `attributes.select` entry for `traces`
+  that names `service.peer.name` must name `server.service.name`. So must tools that build service
+  graphs from these spans, such as the collector `servicegraph` connector's
+  `virtual_node_peer_attributes` or Tempo's metrics-generator `peer_attributes`. All of them accept
+  both names during an upgrade. A collector embedding OBI that passes its own attribute set to
+  `TraceAttributesSelector` must pass the new name. OBI does not report the old name as an error:
+  including it selects nothing, and excluding it next to a wildcard `include` no longer removes
+  the attribute. Network and stat metrics keep the opt-in `service.peer.name` and
+  `service.peer.namespace`, because the destination of a flow can be its client or its server.
 - The development HTTP body-size metrics no longer offer `url.path`, and the HTTP server
   body-size metrics and release-candidate `rpc.server.call.duration` no longer offer
   `client.address`. These attributes remain available on the stable HTTP duration metrics.

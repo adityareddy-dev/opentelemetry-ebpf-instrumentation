@@ -17,11 +17,11 @@ import (
 func TestV2AttributeSelectionCompatibility(t *testing.T) {
 	for _, selection := range []string{
 		"{}",
-		"{traces: {include: [service.peer.name]}}",
+		"{traces: {include: [server.service.name]}}",
 		"{traces: {exclude: [url.query]}}",
-		"{traces: {include: [service.peer.name], exclude: [service.peer.name]}}",
+		"{traces: {include: [server.service.name], exclude: [server.service.name]}}",
 		"{'*': {include: ['*']}}",
-		"{'*': {include: ['*']}, traces: {exclude: [service.peer.name]}}",
+		"{'*': {include: ['*']}, traces: {exclude: [server.service.name]}}",
 		"{http_server_request_duration_seconds: {exclude: [http.route]}}",
 		"{traces: {include: [gen_ai.*]}}",
 		"{traces: {include: [gen_ai.tool.call.arguments]}}",
@@ -56,7 +56,7 @@ func TestV2CaptureAttributeSelection(t *testing.T) {
 attributes:
   select:
     traces:
-      include: [service.peer.name]
+      include: [server.service.name]
     http.server.request.duration:
       exclude: [http.route]
 `))
@@ -65,7 +65,7 @@ attributes:
 	require.NoError(t, err)
 	selector, err := attributes.NewAttrSelector(attributes.GroupHTTPRoutes, &attributes.SelectorConfig{SelectionCfg: cfg.Attributes.Select})
 	require.NoError(t, err)
-	require.Equal(t, []attr.Name{attr.ServicePeerName}, selector.For(attributes.Traces))
+	require.Equal(t, []attr.Name{attr.ServerServiceName}, selector.For(attributes.Traces))
 	require.NotContains(t, selector.For(attributes.HTTPServerDuration), attr.HTTPRoute)
 	require.Contains(t, selector.For(attributes.HTTPServerDuration), attr.HTTPRequestMethod)
 
@@ -83,11 +83,11 @@ func TestV2AttributeSelectionConflicts(t *testing.T) {
 	for _, test := range []struct {
 		name, capture, legacy, wantError string
 	}{
-		{"resource separate", "{traces: {include: [service.peer.name]}}", "{resource: {exclude: [host.name]}}", ""},
+		{"resource separate", "{traces: {include: [server.service.name]}}", "{resource: {exclude: [host.name]}}", ""},
 		{"resource in capture", "{resource: {exclude: [host.name]}}", "{}", "capture.attributes.select.resource"},
-		{"duplicate traces", "{traces: {include: [service.peer.name]}}", "{traces: {include: [service.peer.name]}}", "cannot both be configured"},
-		{"different signals", "{traces: {include: [service.peer.name]}}", "{http.server.request.duration: {exclude: [http.route]}}", "cannot both be configured"},
-		{"legacy wildcard", "{traces: {include: [service.peer.name]}}", "{'*': {include: ['*']}}", "cannot both be configured"},
+		{"duplicate traces", "{traces: {include: [server.service.name]}}", "{traces: {include: [server.service.name]}}", "cannot both be configured"},
+		{"different signals", "{traces: {include: [server.service.name]}}", "{http.server.request.duration: {exclude: [http.route]}}", "cannot both be configured"},
+		{"legacy wildcard", "{traces: {include: [server.service.name]}}", "{'*': {include: ['*']}}", "cannot both be configured"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, ext, err := schema.ParseStandaloneYAML([]byte("file_format: '1.0'\nextensions:\n  obi:\n    version: '2.0'\n    capture:\n      attributes:\n        select: " + test.capture + "\n    enrich:\n      attributes:\n        select: " + test.legacy + "\n"))

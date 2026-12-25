@@ -217,7 +217,7 @@ func peerMetadataTracePeers(t require.TestingT, service, phase, kind string) []a
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	var traces jaeger.TracesQuery
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&traces))
-	key := "service.peer.name"
+	key := "server.service.name"
 	if kind == "server" {
 		key = "client.address"
 	}

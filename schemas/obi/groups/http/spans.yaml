@@ -142,7 +142,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if the port was observed on the connection
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: http.request.body.size
         requirement_level: opt_in
@@ -222,7 +222,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if the port was observed on the connection
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: http.request.body.content
         requirement_level: opt_in

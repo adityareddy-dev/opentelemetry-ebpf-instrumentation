@@ -128,9 +128,9 @@ The test fails when:
   such as `http.route` on a client metric, unless
   `annotations.obi.upstream_extras` on the signal names it with the reason it
   belongs there. The attributes of the internal `attributes.obi.transport`
-  group (peer, client and server address and port, protocol version, peer
-  service) carry a single shared reason and may appear on any span without an
-  entry, but not on a metric, where they multiply series;
+  group (peer, client and server address and port, protocol version, server
+  service name) carry a single shared reason and may appear on any span
+  without an entry, but not on a metric, where they multiply series;
 - an attribute definition of an upstream key changes its type, brief or
   stability or drops an enum member, or retypes an enum as a primitive without an
   `annotations.obi.upstream_deviation` reason on the definition;

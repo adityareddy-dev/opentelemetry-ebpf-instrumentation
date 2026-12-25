@@ -56,7 +56,7 @@ extensions:
       attributes:
         select:
           traces:
-            include: [service.peer.name]
+            include: [server.service.name]
       enrichers:
         kubernetes:
           mode: disabled
