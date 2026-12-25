@@ -189,7 +189,7 @@ func ecsTargetInfoExporters(ctx context.Context, t *testing.T, events *msg.Queue
 	t.Helper()
 	registry := testutil.NewPrometheusServer(t)
 	spans := msg.NewQueue[[]request.Span]()
-	features := &perapp.GlobalMetricsConfig{Features: export.FeatureApplicationRED}
+	features := &perapp.GlobalMetricsConfig{Features: export.FeatureApplicationRED, TargetInfoEnabled: new(true)}
 	selector := &attributes.SelectorConfig{}
 	promRun, err := prom.PrometheusEndpoint(
 		&global.ContextInfo{Prometheus: registry.Manager},

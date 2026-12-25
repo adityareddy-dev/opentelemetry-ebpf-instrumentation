@@ -45,6 +45,8 @@ extensions:
               open_ports: "8080"
       metrics:
         features: [application, application_span_otel, application_service_graph]
+        target_info:
+          enabled: true
       engine:
         batching:
           batch_timeout: 10ms

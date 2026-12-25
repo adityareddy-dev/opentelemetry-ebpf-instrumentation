@@ -272,6 +272,6 @@ attributes:
         - k8s.pod.name
 ```
 
-To turn off the info metrics themselves, set the Config v2 option `capture.metrics.target_info.enabled: false`. The OTLP resources and the labels of other metrics, including runtime metrics, do not change. This is meant for pipelines that build `target_info` from the OTLP resource; keep the default when Prometheus scrapes OBI directly, because the info metrics are then the only series carrying the resource attributes.
+By default, only the Prometheus exporter exports the info metrics. The OTLP resource already carries the service's attributes, and an OTLP-to-Prometheus exporter builds `target_info` from them. The Config v2 option [`capture.metrics.target_info.enabled`](config/version-2.0/config-v2.md#capturemetricstarget_info) changes this: `true` also sends them over OTLP, and `false` turns them off in both exporters. The OTLP resources and the labels of other metrics, including runtime metrics, do not change. Do not turn them off when Prometheus scrapes OBI directly, because the info metrics are then the only series carrying the resource attributes.
 
 **Note**: a metric is defined using the `Name` type, which carries the metric's `Section`, its `OTEL` name, `Unit` and instrument `Type`, plus the `Prom` name derived from those. Subsequently, that metric can be a counter, gauge, or other type.
