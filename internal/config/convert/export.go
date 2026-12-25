@@ -441,10 +441,9 @@ func statsFeatures(features featureexport.Features) []string {
 }
 
 func captureMetrics(cfg *obi.Config) schema.CaptureMetrics {
-	targetInfo := !cfg.Metrics.DisableTargetInfo
 	return schema.CaptureMetrics{
 		Features:   cfg.Metrics.Features.Names(),
-		TargetInfo: schema.CaptureTargetInfo{Enabled: &targetInfo},
+		TargetInfo: schema.CaptureTargetInfo{Enabled: cfg.Metrics.TargetInfoEnabled},
 	}
 }
 

@@ -5,6 +5,7 @@ package convert // import "go.opentelemetry.io/obi/internal/config/convert"
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -219,11 +220,11 @@ func TestV2TargetInfo(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		body string
-		want bool
+		want *bool
 	}{
-		{name: "omitted", body: "metrics:\n  features: [application]\n", want: true},
-		{name: "enabled", body: "metrics:\n  target_info:\n    enabled: true\n", want: true},
-		{name: "disabled", body: "metrics:\n  target_info:\n    enabled: false\n", want: false},
+		{name: "omitted", body: "metrics:\n  features: [application]\n"},
+		{name: "enabled", body: "metrics:\n  target_info:\n    enabled: true\n", want: new(true)},
+		{name: "disabled", body: "metrics:\n  target_info:\n    enabled: false\n", want: new(false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -232,18 +233,20 @@ func TestV2TargetInfo(t *testing.T) {
 			require.NoError(t, err)
 			got, err := V2ToRuntime(receiver)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, !got.Metrics.DisableTargetInfo)
+			require.Equal(t, tc.want, got.Metrics.TargetInfoEnabled)
 
+			// Writing out a value nobody set would pin it for both exporters.
 			doc, _ := RuntimeToV2(got)
 			data, err := yaml.Marshal(doc)
 			require.NoError(t, err)
+			require.Equal(t, tc.want != nil, strings.Contains(string(data), "target_info:"))
+
 			parsed, ext, err := schema.ParseStandaloneYAML(data)
 			require.NoError(t, err)
-			require.NotNil(t, ext.Capture.Metrics.TargetInfo.Enabled)
-			require.Equal(t, tc.want, *ext.Capture.Metrics.TargetInfo.Enabled)
+			require.Equal(t, tc.want, ext.Capture.Metrics.TargetInfo.Enabled)
 			got, err = DocumentToRuntime(parsed)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, !got.Metrics.DisableTargetInfo)
+			require.Equal(t, tc.want, got.Metrics.TargetInfoEnabled)
 		})
 	}
 }
@@ -253,5 +256,5 @@ func TestV2TargetInfoProgrammaticPartialKeepsDefault(t *testing.T) {
 
 	got, err := V2ToRuntime(&schema.Extension{Version: schema.SupportedVersion})
 	require.NoError(t, err)
-	require.False(t, got.Metrics.DisableTargetInfo)
+	require.Nil(t, got.Metrics.TargetInfoEnabled)
 }

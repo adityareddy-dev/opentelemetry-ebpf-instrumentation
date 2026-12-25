@@ -666,9 +666,10 @@ extensions:
 
       metrics:
         features: [application]
-        # Export the target.info and traces.target.info metrics.
-        target_info:
-          enabled: true
+        # target_info controls the target.info and traces.target.info metrics. When omitted, only
+        # the Prometheus endpoint exports them. true also sends them over OTLP, false turns them off.
+        # target_info:
+        #   enabled: true
 
       # telemetry tunes reporter caches and metric TTLs for OBI capture internals.
       telemetry:

@@ -407,7 +407,8 @@ func newMetricsReporter(
 
 	mr.pidTracker = NewPidServiceTracker()
 
-	if !jointMetricsCfg.DisableTargetInfo {
+	// OTLP metrics already carry these attributes in their resource, so the info metrics are opt-in.
+	if enabled := jointMetricsCfg.TargetInfoEnabled; enabled != nil && *enabled {
 		if err := mr.setupSystemMetrics(); err != nil {
 			return nil, err
 		}
