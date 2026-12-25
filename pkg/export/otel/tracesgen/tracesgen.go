@@ -865,11 +865,11 @@ func appendURLTemplate(attrs []attribute.KeyValue, span *request.Span, optionalA
 }
 
 func appendPeerService(attrs []attribute.KeyValue, span *request.Span, optionalAttrs map[attr.Name]struct{}) []attribute.KeyValue {
-	if _, ok := optionalAttrs[attr.ServicePeerName]; !ok {
+	if _, ok := optionalAttrs[attr.ServerServiceName]; !ok {
 		return attrs
 	}
 
-	return appendIfSet(attrs, request.PeerService, request.PeerServiceFromSpan(span))
+	return appendIfSet(attrs, semconv.ServerServiceName, request.PeerServiceFromSpan(span))
 }
 
 // httpSpanAttrsCap is enough for the attributes of a typical HTTP span.

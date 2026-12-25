@@ -43,6 +43,7 @@ const (
 	ClientAddr             = Name(semconv.ClientAddressKey)
 	ServerAddr             = Name(semconv.ServerAddressKey)
 	ServerPort             = Name(semconv.ServerPortKey)
+	ServerServiceName      = Name(semconv.ServerServiceNameKey)
 	HTTPRequestBodySize    = Name(semconv.HTTPRequestBodySizeKey)
 	HTTPResponseBodySize   = Name(semconv.HTTPResponseBodySizeKey)
 	SpanKind               = Name("span.kind")
@@ -221,8 +222,9 @@ const (
 	ServiceName      = Name(semconv.ServiceNameKey)
 	ServiceNamespace = Name(semconv.ServiceNamespaceKey)
 
-	// OBI v1 retains these peer-service keys. Upstream now recommends
-	// server.service.* on client spans and client.service.* on server spans.
+	// Network and stat metrics retain these deprecated keys for the service at the destination of
+	// a flow. Upstream replaces them with server.service.* or client.service.*, depending on the
+	// role of that service, and a flow can end at either side.
 	ServicePeerName      = Name("service.peer.name")
 	ServicePeerNamespace = Name("service.peer.namespace")
 

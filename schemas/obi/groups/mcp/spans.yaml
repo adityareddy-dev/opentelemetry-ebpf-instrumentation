@@ -72,7 +72,7 @@ spans:
       - ref: server.port
         requirement_level:
           recommended: when `server.address` is set
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: network.peer.address
         requirement_level:

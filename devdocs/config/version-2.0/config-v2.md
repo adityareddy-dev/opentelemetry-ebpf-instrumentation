@@ -836,7 +836,7 @@ extensions:
       attributes:
         select:
           traces:
-            include: [service.peer.name]
+            include: [server.service.name]
           http.server.request.duration:
             exclude: [http.route]
 ```
@@ -850,7 +850,7 @@ receivers:
     attributes:
       select:
         traces:
-          include: [service.peer.name]
+          include: [server.service.name]
         http.server.request.duration:
           exclude: [http.route]
 ```
@@ -859,7 +859,7 @@ Omission preserves the default attribute selection. Include/exclude rules,
 metric-name normalization, and exact-name opt-ins use the existing selection
 semantics. A `"*"` selection matches both metrics and `traces`; use a
 metric-specific pattern to affect only metrics. Selecting an attribute does
-not enable a payload extractor or metadata resolver. `service.peer.name`
+not enable a payload extractor or metadata resolver. `server.service.name`
 requires an eligible client span with a peer name available to OBI.
 
 Span metrics (`traces.span.metrics.duration`, `traces.span.metrics.calls`, and

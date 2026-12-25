@@ -1743,7 +1743,7 @@ func TestTraceAttributesSelector_GenAITokenDetailAvailability(t *testing.T) {
 	}
 }
 
-// PeerServiceFromSpan reports nothing for a server span, so service.peer.name
+// PeerServiceFromSpan reports nothing for a server span, so server.service.name
 // is absent there rather than emitted empty.
 func TestAerospikeServerSpanOmitsPeerService(t *testing.T) {
 	for _, tc := range []struct {
@@ -1764,9 +1764,9 @@ func TestAerospikeServerSpanOmitsPeerService(t *testing.T) {
 				Peer:     "10.0.0.2",
 			}
 
-			attrs := AttrsToMap(TraceAttributesSelector(span, map[attr.Name]struct{}{attr.ServicePeerName: {}}))
+			attrs := AttrsToMap(TraceAttributesSelector(span, map[attr.Name]struct{}{attr.ServerServiceName: {}}))
 
-			_, ok := attrs.Get(string(attr.ServicePeerName))
+			_, ok := attrs.Get(string(attr.ServerServiceName))
 			assert.Equal(t, tc.want, ok)
 		})
 	}
@@ -2003,7 +2003,7 @@ func TestHTTPClientSchemeFollowsTheCapturedScheme(t *testing.T) {
 func TestHTTPClientTransportAttributesBySubtype(t *testing.T) {
 	selectedAttrs, err := UserSelectedAttributes(&attributes.SelectorConfig{})
 	require.NoError(t, err)
-	for _, name := range []attr.Name{attr.HTTPRequestBodySize, attr.HTTPResponseBodySize, attr.ServicePeerName} {
+	for _, name := range []attr.Name{attr.HTTPRequestBodySize, attr.HTTPResponseBodySize, attr.ServerServiceName} {
 		selectedAttrs[name] = struct{}{}
 	}
 
@@ -2088,7 +2088,7 @@ func TestHTTPClientTransportAttributesBySubtype(t *testing.T) {
 			_, ok := selected.Get("url.query")
 			assert.Equal(t, tt.subType == request.HTTPSubtypeNone, ok, "plain HTTP client spans preserve url.query")
 
-			for _, key := range []string{"server.address", "server.port", "service.peer.name"} {
+			for _, key := range []string{"server.address", "server.port", "server.service.name"} {
 				_, ok := selected.Get(key)
 				assert.True(t, ok, "%s must survive on every http client subtype when the span carries a value for it", key)
 			}
@@ -2097,7 +2097,7 @@ func TestHTTPClientTransportAttributesBySubtype(t *testing.T) {
 }
 
 func TestOptInSpanAttributesOffByDefault(t *testing.T) {
-	optIn := []string{"service.peer.name", "http.request.body.size", "http.response.body.size"}
+	optIn := []string{"server.service.name", "http.request.body.size", "http.response.body.size"}
 
 	for _, span := range []*request.Span{
 		{Type: request.EventTypeHTTP, Method: "GET", Path: "/r", Host: "10.0.0.1", HostPort: 80, Status: 200},
@@ -2120,7 +2120,7 @@ func TestOptInSpanAttributesOffByDefault(t *testing.T) {
 }
 
 func TestAerospikePeerServiceOnlyOnClientSpans(t *testing.T) {
-	selected := map[attr.Name]struct{}{attr.ServicePeerName: {}}
+	selected := map[attr.Name]struct{}{attr.ServerServiceName: {}}
 
 	for _, tc := range []struct {
 		event request.EventType
@@ -2134,7 +2134,7 @@ func TestAerospikePeerServiceOnlyOnClientSpans(t *testing.T) {
 			Host: "10.0.0.1", HostPort: 3000, HostName: "aerospike-1", Peer: "10.0.0.2",
 		}
 
-		_, ok := AttrsToMap(TraceAttributesSelector(span, selected)).Get("service.peer.name")
+		_, ok := AttrsToMap(TraceAttributesSelector(span, selected)).Get("server.service.name")
 		assert.Equal(t, tc.want, ok, "%s", tc.event)
 	}
 }

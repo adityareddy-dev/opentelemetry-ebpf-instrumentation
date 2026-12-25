@@ -15,10 +15,10 @@ import (
 
 func TestReceiverCaptureAttributesMigration(t *testing.T) {
 	for _, selection := range []string{
-		"traces: {include: [service.peer.name]}",
-		"traces: {include: [service.peer.name], exclude: [service.peer.name]}",
+		"traces: {include: [server.service.name]}",
+		"traces: {include: [server.service.name], exclude: [server.service.name]}",
 		"'*': {include: ['*']}",
-		"'*': {include: ['*']}, traces: {exclude: [service.peer.name]}",
+		"'*': {include: ['*']}, traces: {exclude: [server.service.name]}",
 		"http_server_request_duration_seconds: {exclude: [http.route]}",
 	} {
 		t.Run(selection, func(t *testing.T) {
