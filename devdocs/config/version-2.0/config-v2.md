@@ -773,9 +773,10 @@ receiver body.
 | `true` | sent | exported |
 | `false` | not sent | not exported |
 
-The OTLP resource already carries these attributes, and an OTLP-to-Prometheus
-exporter derives `target_info` from it. With `true`, such a pipeline gets
-duplicate series. Set `true` when an OTLP consumer needs one of these:
+The OTLP resource already carries the service's attributes, and an
+OTLP-to-Prometheus exporter derives `target_info` from them. With `true`, such a
+pipeline gets duplicate series. Set `true` when an OTLP consumer needs one of
+these:
 
 - services that run without traffic. OBI sends `target.info` for as long as the
   service runs, while the resource arrives only with the service's other
@@ -1450,8 +1451,9 @@ matching the detected host can rename local processes.
 Discovery refreshes at `enrich.enrichers.cloud.refresh_interval` and has a
 30-second deadline per refresh. Failed refreshes retain the last complete
 inventory. Successful refreshes remove stale mappings and update tracked
-processes, including `target_info`, without waiting for application traffic.
-After membership removal, a process returns to its original automatic name.
+processes, including `target_info` if it is exported, without waiting for
+application traffic. After membership removal, a process returns to its original
+automatic name.
 
 Private IPv4 and IPv6 addresses resolve to scale-set names. If multiple VMs
 share an address across networks in the selected resource group, that ambiguous
