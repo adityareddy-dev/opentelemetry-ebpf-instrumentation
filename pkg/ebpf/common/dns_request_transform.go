@@ -18,13 +18,56 @@ import (
 	"go.opentelemetry.io/obi/pkg/ebpf/ringbuf"
 )
 
-func dnsEventExpireHandler(emitSpans func([]request.Span)) func(key dnsparser.DNSId, span *request.Span) {
-	return func(_ dnsparser.DNSId, span *request.Span) {
+type dnsEventKey struct {
+	dnsparser.DNSId
+	conn  BpfConnectionInfoT
+	name  string
+	qtype dnsmessage.Type
+	class dnsmessage.Class
+}
+
+func dnsEventExpireHandler(emitSpans func([]request.Span)) func(key dnsEventKey, span *request.Span) {
+	return func(_ dnsEventKey, span *request.Span) {
 		// final status is -1, which means we never received a response
 		if span.Status == -1 && emitSpans != nil {
 			span.Status = int(dnsparser.RCodeRefused)
 			emitSpans([]request.Span{*span})
 		}
+	}
+}
+
+func unpackDNSEvent(event *DNSInfo) (dnsmessage.Message, error) {
+	var msg dnsmessage.Message
+	if event.GoResolver == 0 || event.Len <= uint32(len(event.Buf)) {
+		err := msg.Unpack(event.Buf[:min(int(event.Len), len(event.Buf))])
+		return msg, err
+	}
+
+	// A Go resolver read can exceed the ring buffer sample. Require the
+	// full question for pairing, then keep each complete answer even if
+	// the capture ends inside another record or before the EDNS padding.
+	var parser dnsmessage.Parser
+	header, err := parser.Start(event.Buf[:])
+	if err != nil {
+		return msg, err
+	}
+	msg.Header = header
+	msg.Questions, err = parser.AllQuestions()
+	if err != nil {
+		return msg, err
+	}
+	for {
+		answer, err := parser.Answer()
+		if err != nil {
+			return msg, nil
+		}
+		// dnsmessage ignores RDLENGTH for A/AAAA, so a corrupt record would
+		// otherwise read into the zero-padded capture buffer.
+		if (answer.Header.Type == dnsmessage.TypeA && answer.Header.Length != 4) ||
+			(answer.Header.Type == dnsmessage.TypeAAAA && answer.Header.Length != 16) {
+			return msg, nil
+		}
+		msg.Answers = append(msg.Answers, answer)
 	}
 }
 
@@ -34,10 +77,8 @@ func readDNSEventIntoSpan(parseCtx *EBPFParseContext, record *ringbuf.Record) (r
 		return request.Span{}, true, err
 	}
 
-	l := min(int(event.Len), len(event.Buf[:]))
-
-	msg := dnsmessage.Message{}
-	if err := msg.Unpack(event.Buf[:l]); err != nil {
+	msg, err := unpackDNSEvent(event)
+	if err != nil {
 		return request.Span{}, true, err
 	}
 
@@ -49,25 +90,40 @@ func readDNSEventIntoSpan(parseCtx *EBPFParseContext, record *ringbuf.Record) (r
 		hostPort = int(event.Conn.D_port)
 	}
 
-	dnsID := dnsparser.DNSId{HostPID: event.Pid.HostPid, ID: event.Id}
+	key := dnsEventKey{DNSId: dnsparser.DNSId{HostPID: event.Pid.HostPid, ID: event.Id}}
 
 	curName := ""
 	if len(msg.Questions) > 0 {
 		curName = msg.Questions[0].Name.String()
 	}
 
-	span, ok := parseCtx.dnsEvents.Get(dnsID)
-
-	// The transaction ID is 0 in the unconnected resolver case, so the pairing key
-	// degenerates to (HostPID, 0) and collides across a process's concurrent DNS
-	// transactions. A different question name means a collision rather than a
-	// retransmit, so start a fresh span: otherwise the stale occupant suppresses
-	// this answer at the duplicate guard below.
-	if ok && span.Path != "" && curName != "" && span.Path != curName {
-		ok = false
+	var span *request.Span
+	if event.GoResolver != 0 {
+		// Go reuses the ID and question on TCP fallback. Each write
+		// starts a new exchange, even if TCP picks the same local port.
+		if len(msg.Questions) != 1 {
+			return request.Span{}, true, nil
+		}
+		key.conn = event.Conn
+		key.name = strings.ToLower(curName)
+		key.qtype = msg.Questions[0].Type
+		key.class = msg.Questions[0].Class
+		if msg.Response {
+			span, _ = parseCtx.dnsEvents.Get(key)
+			if span == nil || span.Status != -1 {
+				return request.Span{}, true, nil // unmatched or duplicate reply
+			}
+		}
+	} else {
+		// Unconnected events can share (HostPID, 0). A different
+		// question is a collision, not a retransmission.
+		span, _ = parseCtx.dnsEvents.Get(key)
+		if span != nil && span.Path != "" && curName != "" && span.Path != curName {
+			span = nil
+		}
 	}
 
-	if !ok {
+	if span == nil {
 		span = &request.Span{
 			Type:              request.EventTypeDNS,
 			Method:            "",
@@ -128,7 +184,7 @@ func readDNSEventIntoSpan(parseCtx *EBPFParseContext, record *ringbuf.Record) (r
 		span.Statement = strings.Join(addresses, ",")
 	}
 
-	parseCtx.dnsEvents.Add(dnsID, span)
+	parseCtx.dnsEvents.Add(key, span)
 
 	var responseCode uint16
 

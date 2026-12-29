@@ -30,7 +30,6 @@ import (
 
 	"go.opentelemetry.io/obi/pkg/appolly/app/request"
 	"go.opentelemetry.io/obi/pkg/config"
-	"go.opentelemetry.io/obi/pkg/ebpf/common/dnsparser"
 	ebpfhttp "go.opentelemetry.io/obi/pkg/ebpf/common/http"
 	"go.opentelemetry.io/obi/pkg/ebpf/ringbuf"
 	"go.opentelemetry.io/obi/pkg/exceptions"
@@ -360,7 +359,7 @@ type EBPFParseContext struct {
 	payloadExtraction           config.PayloadExtraction
 	httpEnricher                *ebpfhttp.HTTPEnricher
 	sqlppPreparedStatements     *ebpfhttp.SQLPPPreparedStatements
-	dnsEvents                   *expirable.LRU[dnsparser.DNSId, *request.Span]
+	dnsEvents                   *expirable.LRU[dnsEventKey, *request.Span]
 	pendingSpanLinks            *pendingSpanLinks
 	pendingGoHTTPClientRequests *expirable.LRU[pendingGoHTTPClientKey, *pendingGoHTTPClientRequest]
 	goHTTPClientMaxPendingTime  time.Duration
@@ -465,7 +464,7 @@ func NewEBPFParseContext(cfg *config.EBPFTracer, spansChan *msg.Queue[[]request.
 		kafkaConsumerGroups        *KafkaConsumerGroups
 		mongoRequestCache          PendingMongoDBRequests
 		payloadExtraction          config.PayloadExtraction
-		dnsEvents                  *expirable.LRU[dnsparser.DNSId, *request.Span]
+		dnsEvents                  *expirable.LRU[dnsEventKey, *request.Span]
 		emitSpans                  func([]request.Span)
 	)
 
