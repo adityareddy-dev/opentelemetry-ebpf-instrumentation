@@ -936,6 +936,184 @@ func TestRuntimeToV2EffectiveDiscoveryCriteria(t *testing.T) {
 		require.True(t, runtimeConfig.Discovery.ExcludeServices[1].Metadata[services.AttrNamespace].MatchString("prod-east"))
 		require.True(t, runtimeConfig.Discovery.ExcludeServices[1].PodLabels["app"].MatchString("worker"))
 	})
+	t.Run("unconvertible unicode glob exclusion is preserved as glob and rejected on round trip", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := defaultRuntimeConfig()
+		cfg.Exec = services.NewRegexp("^/srv/api$")
+		cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+			{Path: services.NewGlob("/srv/é?")},
+		}
+		cfg.Discovery.DefaultExcludeInstrument = nil
+		cfg.Discovery.ExcludeOTelInstrumentedServices = false
+		cfg.Discovery.ExcludedLinuxSystemPaths = nil
+
+		require.False(t, cfg.Discovery.ExcludeInstrument[0].Path.MatchString("/srv/éx"))
+		err := ValidateMigratableGlobSelectors(&cfg)
+		require.ErrorContains(t, err, "discovery.exclude_instrument[0].exe_path")
+		require.ErrorContains(t, err, "/srv/é?")
+
+		_, ext := RuntimeToV2(&cfg)
+		require.Equal(t, []string{"/srv/é?"}, ext.Capture.Rules[0].Match.Process.ExePathGlob)
+		require.Empty(t, ext.Capture.Rules[0].Match.Process.ExePathRegex)
+
+		_, err = V2ToRuntime(ext)
+		require.Error(t, err)
+	})
+
+	t.Run("unicode glob exclusion stays valid when no regex conversion is needed", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := defaultRuntimeConfig()
+		cfg.Discovery.Instrument = services.GlobDefinitionCriteria{
+			{Path: services.NewGlob("/srv/api")},
+		}
+		cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+			{Path: services.NewGlob("/srv/é?")},
+		}
+		cfg.Discovery.DefaultExcludeInstrument = nil
+		cfg.Discovery.ExcludeOTelInstrumentedServices = false
+		cfg.Discovery.ExcludedLinuxSystemPaths = nil
+
+		require.NoError(t, ValidateMigratableGlobSelectors(&cfg))
+
+		_, ext := RuntimeToV2(&cfg)
+		require.Equal(t, []string{"/srv/é?"}, ext.Capture.Rules[0].Match.Process.ExePathGlob)
+		runtimeConfig, err := V2ToRuntime(ext)
+		require.NoError(t, err)
+		require.Len(t, runtimeConfig.Discovery.ExcludeInstrument, 1)
+		require.False(t, runtimeConfig.Discovery.ExcludeInstrument[0].Path.MatchString("/srv/éx"))
+	})
+
+	t.Run("invalid utf8 diverging glob exclusion is rejected on validation and round trip", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			pattern    string
+			invalidSeq string
+			literalRep string
+		}{
+			{pattern: "*a?", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+			{pattern: "*{a?,bb}", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+			{pattern: "*a[!/]", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+			{pattern: "prod-{api,worker}-[!0-9]", invalidSeq: "prod-api-\xff", literalRep: "prod-api-\xef\xbf\xbd"},
+			{pattern: "*a[!a-z]", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+			{pattern: "a*[a-𐀀]", invalidSeq: "a\xff!", literalRep: "a\xef\xbf\xbd!"},
+			{pattern: "{a*,bb}{c,dd}", invalidSeq: "a\xffc", literalRep: "a\xef\xbf\xbdc"},
+		} {
+			t.Run(tc.pattern, func(t *testing.T) {
+				t.Parallel()
+
+				cfg := defaultRuntimeConfig()
+				cfg.Exec = services.NewRegexp("^/srv/api$")
+				cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+					{Path: services.NewGlob(tc.pattern)},
+				}
+				cfg.Discovery.DefaultExcludeInstrument = nil
+				cfg.Discovery.ExcludeOTelInstrumentedServices = false
+				cfg.Discovery.ExcludedLinuxSystemPaths = nil
+
+				// Confirm legacyglob distinguishes the single invalid byte from literal U+FFFD.
+				wantInvalid := tc.pattern != "{a*,bb}{c,dd}"
+				require.Equal(t, wantInvalid, cfg.Discovery.ExcludeInstrument[0].Path.MatchString(tc.invalidSeq))
+				require.Equal(t, !wantInvalid, cfg.Discovery.ExcludeInstrument[0].Path.MatchString(tc.literalRep))
+
+				err := ValidateMigratableGlobSelectors(&cfg)
+				require.ErrorContains(t, err, "discovery.exclude_instrument[0].exe_path")
+				require.ErrorContains(t, err, tc.pattern)
+
+				_, ext := RuntimeToV2(&cfg)
+				require.Equal(t, []string{tc.pattern}, ext.Capture.Rules[0].Match.Process.ExePathGlob)
+				require.Empty(t, ext.Capture.Rules[0].Match.Process.ExePathRegex)
+
+				_, err = V2ToRuntime(ext)
+				require.Error(t, err)
+			})
+		}
+	})
+
+	t.Run("compiled empty glob exclusion is preserved distinctly from unset", func(t *testing.T) {
+		t.Parallel()
+
+		for _, mode := range []string{"regex", "glob"} {
+			t.Run(mode, func(t *testing.T) {
+				t.Parallel()
+
+				cfg := defaultRuntimeConfig()
+				if mode == "regex" {
+					cfg.Exec = services.NewRegexp("^/srv/api$")
+				} else {
+					cfg.Discovery.Instrument = services.GlobDefinitionCriteria{
+						{Path: services.NewGlob("/srv/api")},
+					}
+				}
+				cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+					{Path: services.NewGlob(""), CmdArgs: services.NewGlob("worker")},
+					{Path: services.NewGlob("")},
+					{CmdArgs: services.NewGlob("worker")},
+				}
+				cfg.Discovery.DefaultExcludeInstrument = nil
+				cfg.Discovery.ExcludeOTelInstrumentedServices = false
+				cfg.Discovery.ExcludedLinuxSystemPaths = nil
+
+				require.NoError(t, ValidateMigratableGlobSelectors(&cfg))
+
+				_, ext := RuntimeToV2(&cfg)
+				runtimeConfig, err := V2ToRuntime(ext)
+				require.NoError(t, err)
+
+				if mode == "regex" {
+					require.Len(t, runtimeConfig.Discovery.ExcludeServices, 3)
+					require.True(t, runtimeConfig.Discovery.ExcludeServices[0].Path.MatchString(""))
+					require.False(t, runtimeConfig.Discovery.ExcludeServices[0].Path.MatchString("/srv/api"))
+					require.True(t, runtimeConfig.Discovery.ExcludeServices[0].CmdArgs.MatchString("worker"))
+					require.True(t, runtimeConfig.Discovery.ExcludeServices[1].Path.MatchString(""))
+					require.False(t, runtimeConfig.Discovery.ExcludeServices[1].Path.MatchString("/srv/api"))
+					require.False(t, runtimeConfig.Discovery.ExcludeServices[2].Path.IsSet())
+					require.True(t, runtimeConfig.Discovery.ExcludeServices[2].CmdArgs.MatchString("worker"))
+				} else {
+					require.Len(t, runtimeConfig.Discovery.ExcludeInstrument, 3)
+					require.True(t, runtimeConfig.Discovery.ExcludeInstrument[0].Path.IsSet())
+					require.True(t, runtimeConfig.Discovery.ExcludeInstrument[0].Path.MatchString(""))
+					require.False(t, runtimeConfig.Discovery.ExcludeInstrument[0].Path.MatchString("/srv/api"))
+					require.True(t, runtimeConfig.Discovery.ExcludeInstrument[0].CmdArgs.MatchString("worker"))
+					require.True(t, runtimeConfig.Discovery.ExcludeInstrument[1].Path.IsSet())
+					require.True(t, runtimeConfig.Discovery.ExcludeInstrument[1].Path.MatchString(""))
+					require.False(t, runtimeConfig.Discovery.ExcludeInstrument[1].Path.MatchString("/srv/api"))
+					require.False(t, runtimeConfig.Discovery.ExcludeInstrument[2].Path.IsSet())
+					require.True(t, runtimeConfig.Discovery.ExcludeInstrument[2].CmdArgs.MatchString("worker"))
+				}
+			})
+		}
+	})
+
+	t.Run("negated repeat over 1000 compiles and preserves exact length matching", func(t *testing.T) {
+		t.Parallel()
+
+		pattern := strings.Repeat("[!a]", 1001)
+		cfg := defaultRuntimeConfig()
+		cfg.Exec = services.NewRegexp("^/srv/api$")
+		cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+			{Path: services.NewGlob(pattern)},
+		}
+		cfg.Discovery.DefaultExcludeInstrument = nil
+		cfg.Discovery.ExcludeOTelInstrumentedServices = false
+		cfg.Discovery.ExcludedLinuxSystemPaths = nil
+
+		require.NoError(t, ValidateMigratableGlobSelectors(&cfg))
+
+		_, ext := RuntimeToV2(&cfg)
+		runtimeConfig, err := V2ToRuntime(ext)
+		require.NoError(t, err)
+		require.Len(t, runtimeConfig.Discovery.ExcludeServices, 1)
+		matcher := runtimeConfig.Discovery.ExcludeServices[0].Path
+		require.False(t, matcher.MatchString(strings.Repeat("b", 1000)))
+		require.True(t, matcher.MatchString(strings.Repeat("b", 1001)))
+		require.False(t, matcher.MatchString(strings.Repeat("b", 1002)))
+		require.False(t, matcher.MatchString(strings.Repeat("b", 1000)+"a"))
+		require.True(t, matcher.MatchString(strings.Repeat("b", 1000)+"\xff"))
+		require.True(t, matcher.MatchString(strings.Repeat("b", 1000)+"\xef\xbf\xbd"))
+	})
 }
 
 func TestGlobPatternsRegexMatchesGlobSemantics(t *testing.T) {
@@ -945,17 +1123,48 @@ func TestGlobPatternsRegexMatchesGlobSemantics(t *testing.T) {
 		patterns   []string
 		candidates []string
 	}{
-		{patterns: []string{"*"}, candidates: []string{"", "any/path", "line\nbreak"}},
-		{patterns: []string{"service-??"}, candidates: []string{"service-ab", "service-a", "xservice-ab"}},
-		{patterns: []string{"prod-{api,worker}-[!0-9]"}, candidates: []string{"prod-api-x", "prod-worker-1", "prod-db-x"}},
+		{patterns: []string{""}, candidates: []string{"", "a", "\xff", "\xef\xbf\xbd"}},
+		{patterns: []string{"*"}, candidates: []string{"", "any/path", "line\nbreak", "\xff", "\xef\xbf\xbd"}},
+		{patterns: []string{"service-??"}, candidates: []string{"service-ab", "service-a", "xservice-ab", "service-é", "service-éx", "service-xé", "service-éé", "service-\xff\xfe", "service-\xef\xbf\xbd", "service-\xef\xbf\xbd\xef\xbf\xbd"}},
+		{patterns: []string{"*otelcol-contrib[!/]*"}, candidates: []string{"otelcol-contrib", "otelcol-contrib/", "otelcol-contrib/foo", "otelcol-contrib-foo", "otelcol-contribé", "otelcol-contribé/", "otelcol-contrib\xff", "otelcol-contrib\xef\xbf\xbd"}},
 		{patterns: []string{"{[a,b],c}"}, candidates: []string{"a", "b", "c", "[a"}},
 		{patterns: []string{`{a\,b,c}`}, candidates: []string{"a,b", "a", "c"}},
 		{patterns: []string{`literal\*`}, candidates: []string{"literal*", "literal-value"}},
-		{patterns: []string{"api-*", "worker-??"}, candidates: []string{"api-one", "worker-ab", "worker-a", "other"}},
+		{patterns: []string{"api-*", "worker-??"}, candidates: []string{"api-one", "worker-ab", "worker-a", "other", "worker-éx", "worker-\xff\xfe", "worker-\xef\xbf\xbd"}},
+		{patterns: []string{"?"}, candidates: []string{"", "a", "é", "ab", "\xff", "\xef\xbf\xbd"}},
+		{patterns: []string{"[!a]"}, candidates: []string{"", "a", "b", "é", "ab", "\xff", "\xef\xbf\xbd"}},
+		{patterns: []string{"[!a-z]"}, candidates: []string{"", "a", "A", "é", "ab", "\xff", "\xef\xbf\xbd"}},
+		{patterns: []string{"[!a][!a]"}, candidates: []string{"", "a", "x", "xx", "ax", "xa", "aa", "éé", "\xff\xfe", "\xef\xbf\xbd\xef\xbf\xbd"}},
+		{patterns: []string{"[!é][!é]"}, candidates: []string{"", "é", "a", "aa", "éa", "aé", "éé", "\xff\xfe", "\xef\xbf\xbd\xef\xbf\xbd"}},
+		{patterns: []string{"a{b,c}??"}, candidates: []string{"ab12", "ac12", "abéx", "abé", "ab123", "ab\xff\xfe", "ab\xef\xbf\xbd"}},
+		{patterns: []string{"*[!é]*"}, candidates: []string{"", "é", "a", "éa", "aé", "éé", "\xff", "\xef\xbf\xbd"}},
+		{patterns: []string{"/srv/é*"}, candidates: []string{"/srv/é", "/srv/éx", "/srv/ex"}},
+		{patterns: []string{"[a-𐀀]"}, candidates: []string{"", "`", "a", "é", "中", "\ufffd", "\xff", "𐀀", "𐀁", "ab"}},
+		{patterns: []string{"[\ufffc-\ufffe]"}, candidates: []string{"", "\ufffb", "\ufffc", "\ufffd", "\xff", "\ufffe", "\uffff", "a"}},
+		{patterns: []string{"[!\ufffc-\ufffe]"}, candidates: []string{"", "\ufffb", "\ufffc", "\ufffd", "\xff", "\ufffe", "\uffff", "a"}},
+		{patterns: []string{"[!a-𐀀]"}, candidates: []string{"", "`", "a", "é", "中", "\ufffd", "\xff", "𐀀", "𐀁", "ab"}},
+		{patterns: []string{"b{[a-𐀀],cc}"}, candidates: []string{"", "b", "ba", "b𐀀", "bcc", "bc", "b\xff", "b\xef\xbf\xbd"}},
+		{patterns: []string{"{[a-𐀀],cc}b"}, candidates: []string{"", "b", "ab", "𐀀b", "ccb", "cb", "\xffb", "\xef\xbf\xbdb"}},
+		{patterns: []string{"*a?*"}, candidates: []string{"", "a", "ab", "a\xff", "a\xef\xbf\xbd", "xa\xffy"}},
+		{patterns: []string{"a{b,?}"}, candidates: []string{"", "ab", "ax", "a\xff", "a\xef\xbf\xbd", "aé", "a\xff\xfe"}},
+		{patterns: []string{strings.Repeat("[!a]", 1001)}, candidates: []string{strings.Repeat("b", 1000), strings.Repeat("b", 1001), strings.Repeat("b", 1002), strings.Repeat("b", 1000) + "a", strings.Repeat("b", 1000) + "\xff", strings.Repeat("b", 1000) + "\xef\xbf\xbd", strings.Repeat("b", 1000) + "é"}},
+		{patterns: []string{"/srv/*/foo"}, candidates: []string{"", "/srv/foo", "/srv//foo", "/srv/x/foo", "/srv/é/foo", "/srv/fo"}},
+		{patterns: []string{"ab*ba"}, candidates: []string{"", "a", "ab", "ba", "aba", "abba", "abxba", "ababa"}},
+		{patterns: []string{"a*a"}, candidates: []string{"", "a", "aa", "aba", "ab", "ba"}},
+		{patterns: []string{"aba*aba"}, candidates: []string{"", "aba", "ababa", "abaaba", "abaxaba", "abba"}},
+		{patterns: []string{"é*é"}, candidates: []string{"", "é", "éé", "éxé", "e"}},
+		{patterns: []string{"a*a{b,cc}"}, candidates: []string{"", "ab", "aab", "acc", "aacc", "axacc", "ac"}},
+		{patterns: []string{".+*+."}, candidates: []string{"", ".+.", ".++.", ".+x+.", ".+"}},
+		{patterns: []string{"{{a,bb},ccc}"}, candidates: []string{"", "a", "b", "bb", "ccc", "cc"}},
+		{patterns: []string{"{a,bb}*{c,dd}"}, candidates: []string{"", "a", "c", "ac", "axc", "bbdd", "bbxdd", "bc"}},
+		{patterns: []string{"{a,b}*"}, candidates: []string{"", "a", "b", "ax", "bx", "c"}},
+		{patterns: []string{"*{a,b}"}, candidates: []string{"", "a", "b", "xa", "xb", "c"}},
 	}
 
 	for _, test := range tests {
-		converted := regexp.MustCompile(globPatternsRegex(test.patterns))
+		expr, err := globPatternsRegex(test.patterns)
+		require.NoError(t, err, "patterns %v", test.patterns)
+		converted := regexp.MustCompile(expr)
 		for _, candidate := range test.candidates {
 			want := false
 			for _, pattern := range test.patterns {
@@ -964,8 +1173,84 @@ func TestGlobPatternsRegexMatchesGlobSemantics(t *testing.T) {
 					break
 				}
 			}
-			require.Equal(t, want, converted.MatchString(candidate), "candidate %q for %v", candidate, test.patterns)
+			require.Equal(t, want, converted.MatchString(candidate), "candidate %q for %v (regex %q)", candidate, test.patterns, expr)
 		}
+	}
+}
+
+func TestGlobPatternsRegexRejectsUnconvertibleLegacySemantics(t *testing.T) {
+	t.Parallel()
+
+	patterns := []string{
+		"/srv/é?",
+		"é?",
+		"?é",
+		"?b",
+		"a?b",
+		"[éx]?",
+		"[é-ÿ]?",
+		"a[éx]b",
+		"a[é-ÿ]b",
+		"a*é?",
+		"*é?",
+		"é?*",
+		"[a-z]é",
+		"?[a-z]",
+		"?[!a]",
+		"[!b]a",
+		"a[!é]",
+		"a[!é-ÿ]",
+		"[!ab][!ab]",
+		"[!ab][!ab][!ab]",
+		"{é,x}?",
+		"/srv/é{a,b}",
+		"a{é?,b?}",
+		"{/srv/é?,/srv/api}",
+		"*service-?",
+		"*service-??",
+		"*a?",
+		"*{a?,bb}",
+		"*a[!/]",
+		"*a[!a-z]",
+		"*a{b,?}",
+		"*a{[!b],c}",
+		"prod-{api,worker}-[!0-9]",
+		"*[!a]",
+		"*{[!a],b}",
+		"a*[a-𐀀]",
+		"*{[a-𐀀],cc}",
+		"{a*,bb}{c,dd}",
+		"worker-??*",
+		"a*b?c",
+		"*a?b*",
+		"a{}b",
+		"a*{b,}",
+		"*{,a}",
+		"*{,b}a",
+		"{a,*}{a,}",
+		"**{a,*}",
+		"{a,*}{a,*}",
+		"/{a,b}**{a,}",
+		"a*{,b}c",
+		"中*{,a}",
+		"x*{?,bb}",
+		"{aba}{{a,b?},(}",
+		"aba{{a,b?},[!ab]}",
+		`{\{a\,b\},[!a-z],[a]}{a,b,}\*{{?,bb},/foo}`,
+		"{[ab]}{{a,bb},/srv/}",
+		"{{a,bb},ccc}*",
+		"{{a,bb},ccc}x",
+		strings.Repeat("a", 120) + "*" + strings.Repeat("a", 120),
+	}
+
+	for _, pattern := range patterns {
+		t.Run(pattern, func(t *testing.T) {
+			t.Parallel()
+
+			expr, err := globPatternsRegex([]string{pattern})
+			require.Error(t, err, "expected pattern %q to be rejected, got regex %q", pattern, expr)
+			require.Empty(t, expr)
+		})
 	}
 }
 
@@ -1337,4 +1622,431 @@ func TestMigratedV1PreservesNameResolverDefaults(t *testing.T) {
 	migrated, err := V2ToRuntime(ext)
 	require.NoError(t, err)
 	require.Equal(t, []transform.Source{transform.SourceK8s, transform.SourceECS}, migrated.NameResolver.Sources)
+}
+
+func TestRuntimeToV2PreservesEmptyKubernetesMapEntries(t *testing.T) {
+	t.Parallel()
+
+	allUnsetGlobs := func() services.MetadataGlobMap {
+		out := make(services.MetadataGlobMap, len(services.AllowedAttributeNames))
+		for key := range services.AllowedAttributeNames {
+			out[key] = &services.GlobAttr{}
+		}
+		return out
+	}
+	allUnsetRegexes := func() services.MetadataRegexMap {
+		out := make(services.MetadataRegexMap, len(services.AllowedAttributeNames))
+		for key := range services.AllowedAttributeNames {
+			out[key] = &services.RegexpAttr{}
+		}
+		return out
+	}
+	allCompiledEmptyRegexes := func() services.MetadataRegexMap {
+		out := make(services.MetadataRegexMap, len(services.AllowedAttributeNames))
+		for key := range services.AllowedAttributeNames {
+			out[key] = regexPtr("")
+		}
+		return out
+	}
+	matchesAttrs := func(sel services.Selector, meta, labels, annotations map[string]string) bool {
+		for k, m := range sel.RangeMetadata() {
+			if v, ok := meta[k]; !ok || !m.MatchString(v) {
+				return false
+			}
+		}
+		for k, m := range sel.RangePodLabels() {
+			if v, ok := labels[k]; !ok || !m.MatchString(v) {
+				return false
+			}
+		}
+		for k, m := range sel.RangePodAnnotations() {
+			if v, ok := annotations[k]; !ok || !m.MatchString(v) {
+				return false
+			}
+		}
+		return true
+	}
+	roundTrip := func(t *testing.T, cfg *obi.Config) (*schema.Document, *obi.Config) {
+		t.Helper()
+		doc, _ := RuntimeToV2(cfg)
+		raw, err := yaml.Marshal(doc)
+		require.NoError(t, err)
+		parsedDoc, _, err := schema.ParseStandaloneYAML(raw)
+		require.NoError(t, err)
+		rt, err := DocumentToRuntime(parsedDoc)
+		require.NoError(t, err)
+		return parsedDoc, rt
+	}
+
+	t.Run("glob mode preserves unset entries across all kubernetes maps and rules", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := minimalSelectionConfig()
+		cfg.Discovery.Instrument = services.GlobDefinitionCriteria{
+			{
+				Path:           services.NewGlob("/srv/api*"),
+				Metadata:       allUnsetGlobs(),
+				PodLabels:      map[string]*services.GlobAttr{"team": {}},
+				PodAnnotations: map[string]*services.GlobAttr{"owner": {}},
+			},
+		}
+		cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+			{
+				Path:           services.GlobAttr{},
+				Metadata:       allUnsetGlobs(),
+				PodLabels:      map[string]*services.GlobAttr{"team": {}},
+				PodAnnotations: map[string]*services.GlobAttr{"owner": {}},
+			},
+		}
+		cfg.Discovery.DefaultExcludeInstrument = services.GlobDefinitionCriteria{
+			{
+				Metadata: services.MetadataGlobMap{
+					services.AttrNamespace: {},
+				},
+			},
+		}
+
+		doc, rt := roundTrip(t, &cfg)
+		rules := doc.Extensions.OBI.Capture.Rules
+		require.Len(t, rules, 3)
+		require.Equal(t, []string{"*"}, rules[0].Match.Kubernetes.NamespaceGlob)
+		require.Empty(t, rules[0].Match.Process.ExePathGlob)
+		require.Equal(t, "exclude-obi-and-collectors", rules[1].Name)
+
+		require.Len(t, rt.Discovery.Instrument, 1)
+		require.Len(t, rt.Discovery.ExcludeInstrument, 2)
+		require.False(t, rt.Discovery.ExcludeInstrument[0].Path.IsSet())
+
+		fullMeta := make(map[string]string, len(services.AllowedAttributeNames))
+		for key := range services.AllowedAttributeNames {
+			fullMeta[key] = "x"
+		}
+		for _, sel := range []*services.GlobAttributes{&rt.Discovery.Instrument[0], &rt.Discovery.ExcludeInstrument[0]} {
+			require.Len(t, sel.Metadata, len(services.AllowedAttributeNames))
+			require.Len(t, sel.PodLabels, 1)
+			require.Len(t, sel.PodAnnotations, 1)
+			require.False(t, matchesAttrs(sel, nil, map[string]string{"team": "x"}, map[string]string{"owner": "x"}))
+			require.False(t, matchesAttrs(sel, fullMeta, nil, map[string]string{"owner": "x"}))
+			require.False(t, matchesAttrs(sel, fullMeta, map[string]string{"team": "x"}, nil))
+			for key := range services.AllowedAttributeNames {
+				missing := make(map[string]string, len(fullMeta))
+				for k, v := range fullMeta {
+					if k != key {
+						missing[k] = v
+					}
+				}
+				require.Falsef(t, matchesAttrs(sel, missing, map[string]string{"team": "x"}, map[string]string{"owner": "x"}), "missing %s", key)
+			}
+			emptyMeta := make(map[string]string, len(services.AllowedAttributeNames))
+			for key := range services.AllowedAttributeNames {
+				emptyMeta[key] = ""
+			}
+			require.True(t, matchesAttrs(sel, emptyMeta, map[string]string{"team": ""}, map[string]string{"owner": ""}))
+			require.True(t, matchesAttrs(sel, fullMeta, map[string]string{"team": "x"}, map[string]string{"owner": "\xff"}))
+		}
+	})
+
+	t.Run("regex conversion preserves unset glob entries without synthesizing exe path", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := minimalSelectionConfig()
+		cfg.Exec = services.NewRegexp("^/srv/api$")
+		cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+			{
+				Metadata:       allUnsetGlobs(),
+				PodLabels:      map[string]*services.GlobAttr{"team": {}},
+				PodAnnotations: map[string]*services.GlobAttr{"owner": {}},
+			},
+		}
+		cfg.Discovery.DefaultExcludeInstrument = services.GlobDefinitionCriteria{
+			{
+				Metadata: services.MetadataGlobMap{
+					services.AttrNamespace: {},
+				},
+			},
+		}
+
+		require.NoError(t, ValidateMigratableGlobSelectors(&cfg))
+		doc, rt := roundTrip(t, &cfg)
+		rules := doc.Extensions.OBI.Capture.Rules
+		require.Len(t, rules, 3)
+		require.Empty(t, rules[0].Match.Process.ExePathRegex)
+		require.Equal(t, "(?s)^(?:.*)$", rules[0].Match.Kubernetes.NamespaceRegex)
+		require.Equal(t, "exclude-obi-and-collectors", rules[1].Name)
+
+		require.Len(t, rt.Discovery.ExcludeServices, 2)
+		sel := &rt.Discovery.ExcludeServices[0]
+		require.False(t, sel.Path.IsSet())
+		require.Len(t, sel.Metadata, len(services.AllowedAttributeNames))
+		require.Len(t, sel.PodLabels, 1)
+		require.Len(t, sel.PodAnnotations, 1)
+
+		emptyMeta := make(map[string]string, len(services.AllowedAttributeNames))
+		nonEmptyMeta := make(map[string]string, len(services.AllowedAttributeNames))
+		for key := range services.AllowedAttributeNames {
+			emptyMeta[key] = ""
+			nonEmptyMeta[key] = "a\nb\xff"
+		}
+		require.False(t, matchesAttrs(sel, nil, map[string]string{"team": "x"}, map[string]string{"owner": "x"}))
+		require.False(t, matchesAttrs(sel, nonEmptyMeta, nil, map[string]string{"owner": "x"}))
+		require.False(t, matchesAttrs(sel, nonEmptyMeta, map[string]string{"team": "x"}, nil))
+		require.True(t, matchesAttrs(sel, emptyMeta, map[string]string{"team": ""}, map[string]string{"owner": ""}))
+		require.True(t, matchesAttrs(sel, nonEmptyMeta, map[string]string{"team": "x"}, map[string]string{"owner": "a\nb\xff"}))
+	})
+
+	t.Run("compiled empty glob stays distinct from unset entry in both modes", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name      string
+			regexMode bool
+		}{
+			{name: "glob mode", regexMode: false},
+			{name: "regex mode", regexMode: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				cfg := minimalSelectionConfig()
+				if tc.regexMode {
+					cfg.Exec = services.NewRegexp("^/srv/api$")
+				} else {
+					cfg.Discovery.Instrument = services.GlobDefinitionCriteria{
+						{
+							Path: services.NewGlob("/srv/api*"),
+							Metadata: services.MetadataGlobMap{
+								services.AttrNamespace:      globPtr(""),
+								services.AttrDeploymentName: {},
+							},
+							PodLabels: map[string]*services.GlobAttr{
+								"empty_compiled": globPtr(""),
+								"empty_unset":    {},
+							},
+							PodAnnotations: map[string]*services.GlobAttr{
+								"empty_compiled": globPtr(""),
+								"empty_unset":    {},
+							},
+						},
+					}
+				}
+				cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+					{
+						Path: services.NewGlob("/srv/api*"),
+						Metadata: services.MetadataGlobMap{
+							services.AttrNamespace:      globPtr(""),
+							services.AttrDeploymentName: {},
+						},
+						PodLabels: map[string]*services.GlobAttr{
+							"empty_compiled": globPtr(""),
+							"empty_unset":    {},
+						},
+						PodAnnotations: map[string]*services.GlobAttr{
+							"empty_compiled": globPtr(""),
+							"empty_unset":    {},
+						},
+					},
+				}
+
+				require.NoError(t, ValidateMigratableGlobSelectors(&cfg))
+				_, rt := roundTrip(t, &cfg)
+
+				var selectors []services.Selector
+				if tc.regexMode {
+					require.Len(t, rt.Discovery.ExcludeServices, 1)
+					selectors = []services.Selector{&rt.Discovery.ExcludeServices[0]}
+				} else {
+					require.Len(t, rt.Discovery.Instrument, 1)
+					require.Len(t, rt.Discovery.ExcludeInstrument, 1)
+					selectors = []services.Selector{&rt.Discovery.Instrument[0], &rt.Discovery.ExcludeInstrument[0]}
+				}
+
+				for _, sel := range selectors {
+					baseMeta := map[string]string{
+						services.AttrNamespace:      "",
+						services.AttrDeploymentName: "",
+					}
+					baseLabels := map[string]string{"empty_compiled": "", "empty_unset": ""}
+					baseAnnotations := map[string]string{"empty_compiled": "", "empty_unset": ""}
+
+					require.True(t, matchesAttrs(sel, baseMeta, baseLabels, baseAnnotations))
+					require.False(t, matchesAttrs(sel, map[string]string{services.AttrDeploymentName: ""}, baseLabels, baseAnnotations))
+					require.False(t, matchesAttrs(sel, map[string]string{services.AttrNamespace: ""}, baseLabels, baseAnnotations))
+					require.False(t, matchesAttrs(sel, baseMeta, map[string]string{"empty_unset": ""}, baseAnnotations))
+					require.False(t, matchesAttrs(sel, baseMeta, map[string]string{"empty_compiled": ""}, baseAnnotations))
+					require.False(t, matchesAttrs(sel, baseMeta, baseLabels, map[string]string{"empty_unset": ""}))
+					require.False(t, matchesAttrs(sel, baseMeta, baseLabels, map[string]string{"empty_compiled": ""}))
+
+					require.False(t, matchesAttrs(sel, map[string]string{services.AttrNamespace: "x", services.AttrDeploymentName: ""}, baseLabels, baseAnnotations))
+					require.True(t, matchesAttrs(sel, map[string]string{services.AttrNamespace: "", services.AttrDeploymentName: "x"}, baseLabels, baseAnnotations))
+					require.False(t, matchesAttrs(sel, baseMeta, map[string]string{"empty_compiled": "x", "empty_unset": ""}, baseAnnotations))
+					require.True(t, matchesAttrs(sel, baseMeta, map[string]string{"empty_compiled": "", "empty_unset": "x"}, baseAnnotations))
+					require.False(t, matchesAttrs(sel, baseMeta, baseLabels, map[string]string{"empty_compiled": "x", "empty_unset": ""}))
+					require.True(t, matchesAttrs(sel, baseMeta, baseLabels, map[string]string{"empty_compiled": "", "empty_unset": "x"}))
+				}
+			})
+		}
+	})
+
+	t.Run("regex selector preserves unset and compiled empty k8s map entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := minimalSelectionConfig()
+		cfg.Discovery.Services = services.RegexDefinitionCriteria{
+			{
+				Path:           services.NewRegexp("^/srv/api$"),
+				Metadata:       allUnsetRegexes(),
+				PodLabels:      map[string]*services.RegexpAttr{"team": {}},
+				PodAnnotations: map[string]*services.RegexpAttr{"owner": {}},
+			},
+		}
+		cfg.Discovery.ExcludeServices = services.RegexDefinitionCriteria{
+			{
+				Path:           services.RegexpAttr{},
+				Metadata:       allCompiledEmptyRegexes(),
+				PodLabels:      map[string]*services.RegexpAttr{"team": regexPtr("")},
+				PodAnnotations: map[string]*services.RegexpAttr{"owner": regexPtr("")},
+			},
+		}
+		cfg.Discovery.DefaultExcludeServices = services.RegexDefinitionCriteria{
+			{
+				Metadata: services.MetadataRegexMap{
+					services.AttrNamespace: {},
+				},
+			},
+		}
+
+		doc, rt := roundTrip(t, &cfg)
+		require.Len(t, doc.Extensions.OBI.Capture.Rules, 3)
+		require.Equal(t, ".*", doc.Extensions.OBI.Capture.Rules[0].Match.Kubernetes.NamespaceRegex)
+		require.Empty(t, doc.Extensions.OBI.Capture.Rules[0].Match.Process.ExePathRegex)
+		require.Equal(t, "exclude-obi-and-collectors", doc.Extensions.OBI.Capture.Rules[1].Name)
+
+		require.Len(t, rt.Discovery.Services, 1)
+		require.Len(t, rt.Discovery.ExcludeServices, 2)
+		require.False(t, rt.Discovery.ExcludeServices[0].Path.IsSet())
+
+		emptyMeta := make(map[string]string, len(services.AllowedAttributeNames))
+		nonEmptyMeta := make(map[string]string, len(services.AllowedAttributeNames))
+		for key := range services.AllowedAttributeNames {
+			emptyMeta[key] = ""
+			nonEmptyMeta[key] = "a\nb\xff"
+		}
+		for _, sel := range []*services.RegexSelector{&rt.Discovery.Services[0], &rt.Discovery.ExcludeServices[0]} {
+			require.Len(t, sel.Metadata, len(services.AllowedAttributeNames))
+			require.Len(t, sel.PodLabels, 1)
+			require.Len(t, sel.PodAnnotations, 1)
+			require.False(t, matchesAttrs(sel, nil, map[string]string{"team": "x"}, map[string]string{"owner": "x"}))
+			require.False(t, matchesAttrs(sel, nonEmptyMeta, nil, map[string]string{"owner": "x"}))
+			require.False(t, matchesAttrs(sel, nonEmptyMeta, map[string]string{"team": "x"}, nil))
+			require.True(t, matchesAttrs(sel, emptyMeta, map[string]string{"team": ""}, map[string]string{"owner": ""}))
+			require.True(t, matchesAttrs(sel, nonEmptyMeta, map[string]string{"team": "x"}, map[string]string{"owner": "a\nb\xff"}))
+		}
+	})
+}
+
+func TestRuntimeToV2PreservesEscapedCommaGlob(t *testing.T) {
+	t.Parallel()
+
+	t.Run("globList keeps raw pattern when alternative contains brace or special chars", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			raw  string
+			want []string
+		}{
+			{raw: `{a\,b,c}`, want: []string{`{a\,b,c}`}},
+			{raw: `{a\,,b}`, want: []string{`{a\,,b}`}},
+			{raw: `{a\,b}`, want: []string{`{a\,b}`}},
+			{raw: `{a\\,b,c}`, want: []string{`{a\\,b,c}`}},
+			{raw: `{a,b\}c}`, want: []string{`{a,b\}c}`}},
+			{raw: `{a,b\{c}`, want: []string{`{a,b\{c}`}},
+			{raw: `{a,b}`, want: []string{"a", "b"}},
+			{raw: `{a,b!c,d-e}`, want: []string{"a", "b!c", "d-e"}},
+		} {
+			require.Equal(t, tc.want, globList(services.NewGlob(tc.raw)), tc.raw)
+		}
+	})
+
+	roleCases := []struct {
+		value string
+		want  bool
+	}{
+		{value: "a", want: false},
+		{value: "b", want: false},
+		{value: "a,b", want: true},
+		{value: "c", want: true},
+		{value: "x", want: false},
+		{value: "", want: false},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		regexMode bool
+	}{
+		{name: "glob mode", regexMode: false},
+		{name: "regex mode", regexMode: true},
+	} {
+		t.Run("pod annotation round trip/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			const pattern = `{a\,b,c}`
+			cfg := minimalSelectionConfig()
+			if tc.regexMode {
+				cfg.Exec = services.NewRegexp("^/srv/api$")
+			} else {
+				cfg.Discovery.Instrument = services.GlobDefinitionCriteria{
+					{Path: services.NewGlob("/srv/*")},
+				}
+			}
+			cfg.Discovery.ExcludeInstrument = services.GlobDefinitionCriteria{
+				{
+					Path:           services.NewGlob("/srv/*"),
+					PodAnnotations: map[string]*services.GlobAttr{"role": globPtr(pattern)},
+				},
+			}
+
+			require.NoError(t, ValidateMigratableGlobSelectors(&cfg))
+			doc, _ := RuntimeToV2(&cfg)
+			require.Len(t, doc.Extensions.OBI.Capture.Rules, 2)
+			excludeRule := doc.Extensions.OBI.Capture.Rules[0]
+			require.Equal(t, schema.CaptureActionExclude, excludeRule.Action)
+			if tc.regexMode {
+				require.Equal(t, "(?s)^(?:(?:a,b|c))$", excludeRule.Match.Kubernetes.PodAnnotationsRegex["role"])
+				require.Empty(t, excludeRule.Match.Kubernetes.PodAnnotations)
+			} else {
+				require.Equal(t, []string{pattern}, excludeRule.Match.Kubernetes.PodAnnotations["role"])
+				require.Empty(t, excludeRule.Match.Kubernetes.PodAnnotationsRegex)
+			}
+
+			raw, err := yaml.Marshal(doc)
+			require.NoError(t, err)
+			parsedDoc, _, err := schema.ParseStandaloneYAML(raw)
+			require.NoError(t, err)
+			rt, err := DocumentToRuntime(parsedDoc)
+			require.NoError(t, err)
+
+			origSel := &cfg.Discovery.ExcludeInstrument[0]
+			var migratedSel services.Selector
+			if tc.regexMode {
+				require.Len(t, rt.Discovery.ExcludeServices, 1)
+				migratedSel = &rt.Discovery.ExcludeServices[0]
+			} else {
+				require.Len(t, rt.Discovery.ExcludeInstrument, 1)
+				migratedSel = &rt.Discovery.ExcludeInstrument[0]
+			}
+
+			origMatcher := origSel.PodAnnotations["role"]
+			var migratedMatcher interface{ MatchString(string) bool }
+			for key, matcher := range migratedSel.RangePodAnnotations() {
+				require.Equal(t, "role", key)
+				migratedMatcher = matcher
+			}
+			require.NotNil(t, migratedMatcher)
+
+			for _, rc := range roleCases {
+				require.Equal(t, rc.want, origMatcher.MatchString(rc.value), "orig role=%q", rc.value)
+				require.Equal(t, rc.want, migratedMatcher.MatchString(rc.value), "migrated role=%q", rc.value)
+			}
+		})
+	}
 }

@@ -4,12 +4,18 @@
 package convert // import "go.opentelemetry.io/obi/internal/config/convert"
 
 import (
+	"errors"
+	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/obi/internal/config/schema"
+	"go.opentelemetry.io/obi/internal/third_party/legacyglob/compiler"
+	"go.opentelemetry.io/obi/internal/third_party/legacyglob/match"
 	"go.opentelemetry.io/obi/internal/third_party/legacyglob/syntax"
 	"go.opentelemetry.io/obi/internal/third_party/legacyglob/syntax/ast"
 	"go.opentelemetry.io/obi/pkg/appolly/discover"
@@ -391,7 +397,19 @@ func appendSelectorRules(
 	for i, selector := range selectors {
 		match := selectorMatch(selector)
 		if regexFamily && ruleUsesGlob(match) {
-			match = globRuleMatchAsRegex(match)
+			converted, err := globRuleMatchAsRegex(match)
+			if err != nil {
+				// Leave the rule in glob form so V2ToRuntime rejects mixed
+				// selector families instead of silently changing matching.
+				rule := schema.Rule{Action: action, Match: match}
+				if defaultRule != nil {
+					rule.Name, rule.Description = defaultRule(i, match)
+				}
+				rule.Refine = selectorRefinement(action, selector)
+				rules = append(rules, rule)
+				continue
+			}
+			match = converted
 		}
 		if regexFamily && !ruleMatchEmpty(match) && !ruleUsesRegex(match) {
 			match.Process.ExePathRegex = ".*"
@@ -411,6 +429,72 @@ func appendSelectorRules(
 		rules = append(rules, rule)
 	}
 	return rules
+}
+
+// ValidateMigratableGlobSelectors checks that every glob selector that
+// RuntimeToV2 must convert to a regular expression preserves legacy glob
+// matching semantics.
+func ValidateMigratableGlobSelectors(cfg *obi.Config) error {
+	if cfg == nil || discover.OnlyDefinesDeprecatedServiceSelection(cfg) {
+		return nil
+	}
+	if !selectorsUseRegex(discover.FindingCriteria(cfg)) {
+		return nil
+	}
+	if err := validateGlobCriteria("discovery.exclude_instrument", cfg.Discovery.ExcludeInstrument); err != nil {
+		return err
+	}
+	return validateGlobCriteria("discovery.default_exclude_instrument", cfg.Discovery.DefaultExcludeInstrument)
+}
+
+func validateGlobCriteria(prefix string, criteria services.GlobDefinitionCriteria) error {
+	for i := range criteria {
+		selectorPath := fmt.Sprintf("%s[%d]", prefix, i)
+		selector := &criteria[i]
+		if selector.Languages.IsSet() {
+			if _, err := globPatternsRegex(globList(selector.Languages)); err != nil {
+				return fmt.Errorf("%s.languages: %w", selectorPath, err)
+			}
+		}
+		if selector.CmdArgs.IsSet() {
+			if _, err := globPatternsRegex(globList(selector.CmdArgs)); err != nil {
+				return fmt.Errorf("%s.cmd_args: %w", selectorPath, err)
+			}
+		}
+		if selector.Path.IsSet() {
+			if _, err := globPatternsRegex(globList(selector.Path)); err != nil {
+				return fmt.Errorf("%s.exe_path: %w", selectorPath, err)
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(selector.Metadata)) {
+			value := selector.Metadata[key]
+			if value == nil {
+				continue
+			}
+			if _, err := globPatternsRegex(globMapPatterns(value)); err != nil {
+				return fmt.Errorf("%s.%s: %w", selectorPath, key, err)
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(selector.PodLabels)) {
+			value := selector.PodLabels[key]
+			if value == nil {
+				continue
+			}
+			if _, err := globPatternsRegex(globMapPatterns(value)); err != nil {
+				return fmt.Errorf("%s.k8s_pod_labels.%s: %w", selectorPath, key, err)
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(selector.PodAnnotations)) {
+			value := selector.PodAnnotations[key]
+			if value == nil {
+				continue
+			}
+			if _, err := globPatternsRegex(globMapPatterns(value)); err != nil {
+				return fmt.Errorf("%s.k8s_pod_annotations.%s: %w", selectorPath, key, err)
+			}
+		}
+	}
+	return nil
 }
 
 func selectorMatch(selector services.Selector) schema.RuleMatch {
@@ -446,8 +530,8 @@ func globSelectorMatch(selector *services.GlobAttributes) schema.RuleMatch {
 		match.Process.ContainersOnly = true
 	}
 
-	if namespace := selector.Metadata[services.AttrNamespace]; namespace != nil && namespace.IsSet() {
-		match.Kubernetes.NamespaceGlob = globList(*namespace)
+	if namespace := selector.Metadata[services.AttrNamespace]; namespace != nil {
+		match.Kubernetes.NamespaceGlob = globMapPatterns(namespace)
 	}
 	if metadata := globMetadataMap(selector.Metadata); len(metadata) > 0 {
 		match.Kubernetes.MetadataGlob = metadata
@@ -486,8 +570,8 @@ func regexSelectorMatch(selector *services.RegexSelector) schema.RuleMatch {
 		match.Process.ContainersOnly = true
 	}
 
-	if namespace := selector.Metadata[services.AttrNamespace]; namespace != nil && namespace.IsSet() {
-		match.Kubernetes.NamespaceRegex = regexString(*namespace)
+	if namespace := selector.Metadata[services.AttrNamespace]; namespace != nil {
+		match.Kubernetes.NamespaceRegex = regexMapPattern(namespace)
 	}
 	if metadata := regexMetadataMap(selector.Metadata); len(metadata) > 0 {
 		match.Kubernetes.MetadataRegex = metadata
@@ -605,10 +689,10 @@ func ruleKubernetesMatchEmpty(match schema.RuleKubernetesMatch) bool {
 func globMap(values map[string]*services.GlobAttr) map[string][]string {
 	out := make(map[string][]string, len(values))
 	for key, value := range values {
-		if value == nil || !value.IsSet() {
+		if value == nil {
 			continue
 		}
-		out[key] = globList(*value)
+		out[key] = globMapPatterns(value)
 	}
 	return out
 }
@@ -616,18 +700,28 @@ func globMap(values map[string]*services.GlobAttr) map[string][]string {
 func globMetadataMap(values services.MetadataGlobMap) map[string][]string {
 	out := make(map[string][]string, len(values))
 	for key, value := range values {
-		if key == services.AttrNamespace || value == nil || !value.IsSet() {
+		if key == services.AttrNamespace || value == nil {
 			continue
 		}
-		out[key] = globList(*value)
+		out[key] = globMapPatterns(value)
 	}
 	return out
 }
 
+func globMapPatterns(value *services.GlobAttr) []string {
+	if !value.IsSet() {
+		return []string{"*"}
+	}
+	return globList(*value)
+}
+
 func globList(value services.GlobAttr) []string {
+	if !value.IsSet() {
+		return nil
+	}
 	raw := globString(value)
 	if raw == "" {
-		return nil
+		return []string{""}
 	}
 	tree, err := syntax.Parse(raw)
 	if err != nil || len(tree.Children) != 1 || tree.Children[0].Kind != ast.KindAnyOf {
@@ -641,7 +735,7 @@ func globList(value services.GlobAttr) []string {
 		}
 		text := alternative.Children[0].Value.(ast.Text).Text
 		for i := 0; i < len(text); i++ {
-			if syntax.Special(text[i]) {
+			if text[i] == ',' || syntax.Special(text[i]) {
 				return []string{raw}
 			}
 		}
@@ -650,99 +744,610 @@ func globList(value services.GlobAttr) []string {
 	return alternatives
 }
 
-func globRuleMatchAsRegex(match schema.RuleMatch) schema.RuleMatch {
-	match.Process.LanguageRegex = globPatternsRegex(match.Process.LanguageGlob)
-	match.Process.LanguageGlob = nil
-	match.Process.CmdArgsRegex = globPatternsRegex(match.Process.CmdArgsGlob)
-	match.Process.CmdArgsGlob = nil
-	match.Process.ExePathRegex = globPatternsRegex(match.Process.ExePathGlob)
-	match.Process.ExePathGlob = nil
+func globRuleMatchAsRegex(ruleMatch schema.RuleMatch) (schema.RuleMatch, error) {
+	out := ruleMatch
+	var err error
+	if out.Process.LanguageRegex, err = globPatternsRegex(out.Process.LanguageGlob); err != nil {
+		return ruleMatch, err
+	}
+	out.Process.LanguageGlob = nil
+	if out.Process.CmdArgsRegex, err = globPatternsRegex(out.Process.CmdArgsGlob); err != nil {
+		return ruleMatch, err
+	}
+	out.Process.CmdArgsGlob = nil
+	if out.Process.ExePathRegex, err = globPatternsRegex(out.Process.ExePathGlob); err != nil {
+		return ruleMatch, err
+	}
+	out.Process.ExePathGlob = nil
 
-	match.Kubernetes.NamespaceRegex = globPatternsRegex(match.Kubernetes.NamespaceGlob)
-	match.Kubernetes.NamespaceGlob = nil
-	match.Kubernetes.MetadataRegex = globPatternMapRegex(match.Kubernetes.MetadataGlob)
-	match.Kubernetes.MetadataGlob = nil
-	match.Kubernetes.PodLabelsRegex = globPatternMapRegex(match.Kubernetes.PodLabels)
-	match.Kubernetes.PodLabels = nil
-	match.Kubernetes.PodAnnotationsRegex = globPatternMapRegex(match.Kubernetes.PodAnnotations)
-	match.Kubernetes.PodAnnotations = nil
+	if out.Kubernetes.NamespaceRegex, err = globPatternsRegex(out.Kubernetes.NamespaceGlob); err != nil {
+		return ruleMatch, err
+	}
+	out.Kubernetes.NamespaceGlob = nil
+	if out.Kubernetes.MetadataRegex, err = globPatternMapRegex(out.Kubernetes.MetadataGlob); err != nil {
+		return ruleMatch, err
+	}
+	out.Kubernetes.MetadataGlob = nil
+	if out.Kubernetes.PodLabelsRegex, err = globPatternMapRegex(out.Kubernetes.PodLabels); err != nil {
+		return ruleMatch, err
+	}
+	out.Kubernetes.PodLabels = nil
+	if out.Kubernetes.PodAnnotationsRegex, err = globPatternMapRegex(out.Kubernetes.PodAnnotations); err != nil {
+		return ruleMatch, err
+	}
+	out.Kubernetes.PodAnnotations = nil
 
-	return match
+	return out, nil
 }
 
-func globPatternMapRegex(patterns map[string][]string) map[string]string {
+func globPatternMapRegex(patterns map[string][]string) (map[string]string, error) {
 	if len(patterns) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	out := make(map[string]string, len(patterns))
-	for key, values := range patterns {
-		out[key] = globPatternsRegex(values)
+	for _, key := range slices.Sorted(maps.Keys(patterns)) {
+		expr, err := globPatternsRegex(patterns[key])
+		if err != nil {
+			return nil, err
+		}
+		out[key] = expr
 	}
-	return out
+	return out, nil
 }
 
-func globPatternsRegex(patterns []string) string {
+type globRegexContext uint8
+
+const (
+	globCtxTop globRegexContext = iota
+	globCtxRowInner
+	globCtxTopRowLast
+	globCtxBTreeNoRight
+	globCtxBTreeNoRightRowLast
+	globCtxBTreeSuperRight
+	globCtxBTreeSuperRightRowLast
+	globCtxIndexOtherRight
+)
+
+// globPatternsRegex preserves legacyglob matching semantics across arbitrary
+// byte strings, including malformed UTF-8 bytes, by rejecting patterns whose
+// compiled legacy matcher depends on byte/rune-length mismatches or
+// utf8.RuneLen(utf8.RuneError).
+func globPatternsRegex(patterns []string) (string, error) {
 	if len(patterns) == 0 {
-		return ""
+		return "", nil
 	}
 
 	converted := make([]string, 0, len(patterns))
 	for _, pattern := range patterns {
 		tree, err := syntax.Parse(pattern)
 		if err != nil {
-			panic("validated glob could not be parsed: " + err.Error())
+			return "", fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
+		}
+		compiled, err := compiler.Compile(tree, nil)
+		if err != nil {
+			return "", fmt.Errorf("glob pattern %q could not be compiled: %w", pattern, err)
 		}
 		var expression strings.Builder
-		writeGlobNodeRegex(&expression, tree)
+		if err := writeGlobMatcherRegex(&expression, compiled, globCtxTop, true); err != nil {
+			return "", fmt.Errorf("glob pattern %q cannot be converted to a regular expression while preserving legacy glob semantics: %w", pattern, err)
+		}
 		converted = append(converted, expression.String())
 	}
-	return `(?s)^(?:` + strings.Join(converted, "|") + `)$`
+	expr := `(?s)^(?:` + strings.Join(converted, "|") + `)$`
+	if _, err := regexp.Compile(expr); err != nil {
+		return "", fmt.Errorf("glob patterns %q cannot be compiled to a regular expression: %w", patterns, err)
+	}
+	return expr, nil
 }
 
-func writeGlobNodeRegex(expression *strings.Builder, node *ast.Node) {
-	switch node.Kind {
-	case ast.KindNothing:
-	case ast.KindPattern:
-		for _, child := range node.Children {
-			writeGlobNodeRegex(expression, child)
+func writeGlobMatcherRegex(expression *strings.Builder, matcher match.Matcher, ctx globRegexContext, allowEmpty bool) error {
+	switch m := matcher.(type) {
+	case match.Nothing:
+		if ctx != globCtxTop {
+			return fmt.Errorf("empty subpattern in %T context", matcher)
 		}
-	case ast.KindList:
-		list := node.Value.(ast.List)
-		expression.WriteByte('[')
-		if list.Not {
-			expression.WriteByte('^')
+		return nil
+	case match.Super:
+		if isRowInnerOrLast(ctx) {
+			return errors.New("wildcard inside fixed-length matcher")
 		}
-		writeRegexClass(expression, []rune(list.Chars))
-		expression.WriteByte(']')
-	case ast.KindRange:
-		rangeValue := node.Value.(ast.Range)
-		expression.WriteByte('[')
-		if rangeValue.Not {
-			expression.WriteByte('^')
-		}
-		writeRegexClass(expression, []rune{rangeValue.Lo})
-		expression.WriteByte('-')
-		writeRegexClass(expression, []rune{rangeValue.Hi})
-		expression.WriteByte(']')
-	case ast.KindText:
-		expression.WriteString(regexp.QuoteMeta(node.Value.(ast.Text).Text))
-	case ast.KindAny, ast.KindSuper:
 		expression.WriteString(".*")
-	case ast.KindSingle:
-		expression.WriteByte('.')
-	case ast.KindAnyOf:
+		return nil
+	case match.Any:
+		if len(m.Separators) > 0 || isRowInnerOrLast(ctx) {
+			return fmt.Errorf("unsupported wildcard matcher %s", m)
+		}
+		expression.WriteString(".*")
+		return nil
+	case match.Text:
+		if isRowInnerOrLast(ctx) && !isASCIIString(m.Str) {
+			return fmt.Errorf("non-ASCII literal %q inside fixed-length glob sequence", m.Str)
+		}
+		expression.WriteString(regexp.QuoteMeta(m.Str))
+		return nil
+	case match.Prefix:
+		if isRowInnerOrLast(ctx) || ctx == globCtxIndexOtherRight {
+			return errors.New("prefix matcher in unsupported position")
+		}
+		expression.WriteString(regexp.QuoteMeta(m.Prefix))
+		expression.WriteString(".*")
+		return nil
+	case match.Suffix:
+		if ctx != globCtxTop {
+			return errors.New("suffix matcher outside full-string context")
+		}
+		expression.WriteString(".*")
+		expression.WriteString(regexp.QuoteMeta(m.Suffix))
+		return nil
+	case match.PrefixAny:
+		if len(m.Separators) > 0 || isRowInnerOrLast(ctx) || ctx == globCtxIndexOtherRight {
+			return fmt.Errorf("unsupported prefix wildcard matcher %s", m)
+		}
+		expression.WriteString(regexp.QuoteMeta(m.Prefix))
+		expression.WriteString(".*")
+		return nil
+	case match.SuffixAny:
+		if len(m.Separators) > 0 || ctx != globCtxTop {
+			return fmt.Errorf("unsupported suffix wildcard matcher %s", m)
+		}
+		expression.WriteString(".*")
+		expression.WriteString(regexp.QuoteMeta(m.Suffix))
+		return nil
+	case match.PrefixSuffix:
+		if isRowInnerOrLast(ctx) || isIndexContext(ctx) {
+			return errors.New("prefix/suffix matcher in unsupported position")
+		}
+		return writeGlobPrefixSuffixRegex(expression, m)
+	case match.Contains:
+		if m.Not || isRowInnerOrLast(ctx) {
+			return fmt.Errorf("unsupported contains matcher %s", m)
+		}
+		expression.WriteString(".*")
+		expression.WriteString(regexp.QuoteMeta(m.Needle))
+		expression.WriteString(".*")
+		return nil
+	case match.Single:
+		if len(m.Separators) > 0 {
+			return errors.New("unsupported separator-aware single-rune matcher")
+		}
+		switch ctx {
+		case globCtxRowInner:
+			return errors.New("single-rune wildcard '?' precedes another fixed-length term")
+		case globCtxBTreeNoRightRowLast:
+			return errors.New("single-rune wildcard '?' at end of fixed-length search term diverges on invalid UTF-8 bytes")
+		case globCtxBTreeNoRight, globCtxIndexOtherRight:
+			return errors.New("single-rune wildcard '?' in search position diverges on invalid UTF-8 bytes")
+		case globCtxTop:
+			if allowEmpty {
+				expression.WriteString("(?:.|)")
+				return nil
+			}
+			expression.WriteByte('.')
+			return nil
+		default:
+			expression.WriteByte('.')
+			return nil
+		}
+	case match.List:
+		return writeGlobListRegex(expression, m, ctx, allowEmpty)
+	case match.Range:
+		return writeGlobRangeRegex(expression, m, ctx, allowEmpty)
+	case match.EveryOf:
+		return writeGlobEveryOfRegex(expression, m, ctx)
+	case match.AnyOf:
+		if len(m.Matchers) == 0 {
+			return errors.New("empty alternation matcher")
+		}
 		expression.WriteString("(?:")
-		for i, child := range node.Children {
+		for i, child := range m.Matchers {
 			if i > 0 {
 				expression.WriteByte('|')
 			}
-			writeGlobNodeRegex(expression, child)
+			if err := writeGlobMatcherRegex(expression, child, ctx, allowEmpty); err != nil {
+				return err
+			}
 		}
 		expression.WriteByte(')')
+		return nil
+	case match.Row:
+		return writeGlobRowRegex(expression, m, ctx)
+	case match.BTree:
+		if isRowInnerOrLast(ctx) || isIndexContext(ctx) {
+			return errors.New("tree matcher in unsupported position")
+		}
+		// (AnyOf).Len misreports the first fixed-length child's length when an
+		// earlier child returns -1, skewing Row/BTree length calculations.
+		if hasBrokenAnyOfLen(m) {
+			return fmt.Errorf("tree matcher %s contains alternation with inconsistent legacy length", m)
+		}
+		// (BTree).Match loops strictly while offset < limit, so when m.Value
+		// can return a zero-length match and the right branch can match at
+		// length <= max(0, RightLengthRunes), legacyglob skips that empty
+		// middle match and returns false.
+		if matcherIndexCanMatchEmpty(m.Value) &&
+			(m.Right == nil || m.RightLengthRunes >= 0 || matcherCanMatchEmpty(m.Right)) {
+			return fmt.Errorf("tree matcher %s skips empty middle matches", m)
+		}
+		if m.Left != nil {
+			if err := writeGlobMatcherRegex(expression, m.Left, globCtxTop, m.Left.Len() == -1); err != nil {
+				return err
+			}
+		}
+		valueCtx := globCtxIndexOtherRight
+		switch m.Right.(type) {
+		case nil:
+			valueCtx = globCtxBTreeNoRight
+		case match.Super:
+			valueCtx = globCtxBTreeSuperRight
+		}
+		if err := writeGlobMatcherRegex(expression, m.Value, valueCtx, false); err != nil {
+			return err
+		}
+		if m.Right != nil {
+			return writeGlobMatcherRegex(expression, m.Right, globCtxTop, m.Right.Len() == -1)
+		}
+		return nil
 	default:
-		panic("unsupported glob syntax node")
+		return fmt.Errorf("unsupported glob matcher %T", matcher)
 	}
+}
+
+func writeGlobListRegex(expression *strings.Builder, list match.List, ctx globRegexContext, allowEmpty bool) error {
+	asciiOnly := allASCIIRunes(list.List)
+	matchesRuneError := list.Not != slices.Contains(list.List, utf8.RuneError)
+	switch ctx {
+	case globCtxRowInner:
+		if list.Not || !asciiOnly {
+			return fmt.Errorf("character class %s precedes another fixed-length term", list)
+		}
+	case globCtxTopRowLast, globCtxBTreeSuperRightRowLast:
+		if !asciiOnly {
+			return fmt.Errorf("non-ASCII character class %s inside fixed-length sequence", list)
+		}
+	case globCtxBTreeNoRightRowLast:
+		if !asciiOnly {
+			return fmt.Errorf("non-ASCII character class %s inside fixed-length sequence", list)
+		}
+		if list.Not {
+			return fmt.Errorf("negated character class %s at end of fixed-length search term diverges on invalid UTF-8 bytes", list)
+		}
+	case globCtxBTreeNoRight, globCtxIndexOtherRight:
+		if matchesRuneError {
+			return fmt.Errorf("character class %s in search position diverges on invalid UTF-8 bytes", list)
+		}
+	}
+
+	wrapEmpty := ctx == globCtxTop && allowEmpty && matchesRuneError
+	if wrapEmpty {
+		expression.WriteString("(?:")
+	}
+	expression.WriteByte('[')
+	if list.Not {
+		expression.WriteByte('^')
+	}
+	writeRegexClass(expression, list.List)
+	expression.WriteByte(']')
+	if wrapEmpty {
+		expression.WriteString("|)")
+	}
+	return nil
+}
+
+func writeGlobRangeRegex(expression *strings.Builder, rangeValue match.Range, ctx globRegexContext, allowEmpty bool) error {
+	asciiOnly := rangeValue.Lo < utf8.RuneSelf && rangeValue.Hi < utf8.RuneSelf
+	runeErrorInRange := rangeValue.Lo <= utf8.RuneError && utf8.RuneError <= rangeValue.Hi
+	matchesRuneError := rangeValue.Not != runeErrorInRange
+	switch ctx {
+	case globCtxRowInner:
+		if rangeValue.Not || !asciiOnly {
+			return fmt.Errorf("character range %s precedes another fixed-length term", rangeValue)
+		}
+	case globCtxTopRowLast, globCtxBTreeSuperRightRowLast:
+		if !asciiOnly {
+			return fmt.Errorf("non-ASCII character range %s inside fixed-length sequence", rangeValue)
+		}
+	case globCtxBTreeNoRightRowLast:
+		if !asciiOnly {
+			return fmt.Errorf("non-ASCII character range %s inside fixed-length sequence", rangeValue)
+		}
+		if rangeValue.Not {
+			return fmt.Errorf("negated character range %s at end of fixed-length search term diverges on invalid UTF-8 bytes", rangeValue)
+		}
+	case globCtxBTreeNoRight, globCtxIndexOtherRight:
+		if matchesRuneError {
+			return fmt.Errorf("character range %s in search position diverges on invalid UTF-8 bytes", rangeValue)
+		}
+	}
+
+	wrapEmpty := ctx == globCtxTop && allowEmpty && matchesRuneError
+	if wrapEmpty {
+		expression.WriteString("(?:")
+	}
+	expression.WriteByte('[')
+	if rangeValue.Not {
+		expression.WriteByte('^')
+	}
+	writeRegexClass(expression, []rune{rangeValue.Lo})
+	expression.WriteByte('-')
+	writeRegexClass(expression, []rune{rangeValue.Hi})
+	expression.WriteByte(']')
+	if wrapEmpty {
+		expression.WriteString("|)")
+	}
+	return nil
+}
+
+const maxRegexRepeatCount = 1000
+
+func writeGlobEveryOfRegex(expression *strings.Builder, every match.EveryOf, ctx globRegexContext) error {
+	if ctx != globCtxTop {
+		return fmt.Errorf("unsupported conjunction matcher %s", every)
+	}
+	var hasMin, hasMax, hasNegContains bool
+	var minLimit, maxLimit int
+	var excluded rune
+	for _, child := range every.Matchers {
+		switch c := child.(type) {
+		case match.Min:
+			hasMin = true
+			minLimit = c.Limit
+		case match.Max:
+			hasMax = true
+			maxLimit = c.Limit
+		case match.Contains:
+			if !c.Not || hasNegContains || utf8.RuneCountInString(c.Needle) != 1 {
+				return fmt.Errorf("legacy negated character class sequence compiles to substring check %s", every)
+			}
+			hasNegContains = true
+			excluded, _ = utf8.DecodeRuneInString(c.Needle)
+		default:
+			return fmt.Errorf("unsupported conjunction matcher %s", every)
+		}
+	}
+	if !hasMin || !hasMax || !hasNegContains || minLimit != maxLimit || minLimit <= 0 {
+		return fmt.Errorf("unsupported conjunction matcher %s", every)
+	}
+	for remaining := minLimit; remaining > 0; {
+		chunk := min(remaining, maxRegexRepeatCount)
+		expression.WriteString("[^")
+		writeRegexClass(expression, []rune{excluded})
+		expression.WriteString("]{")
+		expression.WriteString(strconv.Itoa(chunk))
+		expression.WriteByte('}')
+		remaining -= chunk
+	}
+	return nil
+}
+
+func writeGlobRowRegex(expression *strings.Builder, row match.Row, ctx globRegexContext) error {
+	if len(row.Matchers) == 0 {
+		return errors.New("empty fixed-length matcher")
+	}
+	if hasBrokenAnyOfLen(row) {
+		return fmt.Errorf("fixed-length matcher %s contains alternation with inconsistent legacy length", row)
+	}
+
+	var lastCtx globRegexContext
+	allowTrailingSingles := false
+	switch ctx {
+	case globCtxRowInner, globCtxIndexOtherRight:
+		lastCtx = globCtxRowInner
+	case globCtxTop, globCtxTopRowLast:
+		lastCtx = globCtxTopRowLast
+		allowTrailingSingles = true
+	case globCtxBTreeNoRight, globCtxBTreeNoRightRowLast:
+		lastCtx = globCtxBTreeNoRightRowLast
+	case globCtxBTreeSuperRight, globCtxBTreeSuperRightRowLast:
+		lastCtx = globCtxBTreeSuperRightRowLast
+	default:
+		return fmt.Errorf("unsupported fixed-length context for %s", row)
+	}
+
+	lastIndex := len(row.Matchers) - 1
+	if allowTrailingSingles {
+		for lastIndex >= 0 {
+			s, ok := row.Matchers[lastIndex].(match.Single)
+			if !ok || len(s.Separators) > 0 {
+				break
+			}
+			lastIndex--
+		}
+		if lastIndex < len(row.Matchers)-1 {
+			for i := 0; i <= lastIndex; i++ {
+				if err := writeGlobMatcherRegex(expression, row.Matchers[i], globCtxRowInner, false); err != nil {
+					return err
+				}
+			}
+			for i := lastIndex + 1; i < len(row.Matchers); i++ {
+				expression.WriteByte('.')
+			}
+			return nil
+		}
+	}
+
+	for i := 0; i < len(row.Matchers)-1; i++ {
+		if err := writeGlobMatcherRegex(expression, row.Matchers[i], globCtxRowInner, false); err != nil {
+			return err
+		}
+	}
+	return writeGlobMatcherRegex(expression, row.Matchers[len(row.Matchers)-1], lastCtx, false)
+}
+
+const maxPrefixSuffixOverlapBytes = 4096
+
+func writeGlobPrefixSuffixRegex(expression *strings.Builder, m match.PrefixSuffix) error {
+	maxOverlap := min(len(m.Prefix), len(m.Suffix))
+	var overlaps []string
+	totalBytes := 0
+	for k := maxOverlap; k >= 1; k-- {
+		if !strings.HasSuffix(m.Prefix, m.Suffix[:k]) {
+			continue
+		}
+		quoted := regexp.QuoteMeta(m.Prefix + m.Suffix[k:])
+		totalBytes += len(quoted)
+		if totalBytes > maxPrefixSuffixOverlapBytes {
+			return fmt.Errorf("overlapping prefix/suffix matcher %s exceeds %d regex bytes", m, maxPrefixSuffixOverlapBytes)
+		}
+		overlaps = append(overlaps, quoted)
+	}
+	if len(overlaps) == 0 {
+		expression.WriteString(regexp.QuoteMeta(m.Prefix))
+		expression.WriteString(".*")
+		expression.WriteString(regexp.QuoteMeta(m.Suffix))
+		return nil
+	}
+	expression.WriteString("(?:")
+	expression.WriteString(regexp.QuoteMeta(m.Prefix))
+	expression.WriteString(".*")
+	expression.WriteString(regexp.QuoteMeta(m.Suffix))
+	for _, overlap := range overlaps {
+		expression.WriteByte('|')
+		expression.WriteString(overlap)
+	}
+	expression.WriteByte(')')
+	return nil
+}
+
+func hasBrokenAnyOfLen(matcher match.Matcher) bool {
+	switch m := matcher.(type) {
+	case match.AnyOf:
+		if slices.ContainsFunc(m.Matchers, hasBrokenAnyOfLen) {
+			return true
+		}
+		if len(m.Matchers) == 0 {
+			return false
+		}
+		expected := m.Matchers[0].Len()
+		for _, child := range m.Matchers[1:] {
+			if child.Len() != expected {
+				expected = -1
+				break
+			}
+		}
+		return m.Len() != expected
+	case match.Row:
+		return slices.ContainsFunc(m.Matchers, hasBrokenAnyOfLen)
+	case match.BTree:
+		return hasBrokenAnyOfLen(m.Value) || hasBrokenAnyOfLen(m.Left) || hasBrokenAnyOfLen(m.Right)
+	case match.EveryOf:
+		return slices.ContainsFunc(m.Matchers, hasBrokenAnyOfLen)
+	default:
+		return false
+	}
+}
+
+func matcherCanMatchEmpty(matcher match.Matcher) bool {
+	switch m := matcher.(type) {
+	case match.Nothing, match.Super, match.Any:
+		return true
+	case match.Text:
+		return m.Str == ""
+	case match.Prefix:
+		return m.Prefix == ""
+	case match.Suffix:
+		return m.Suffix == ""
+	case match.PrefixAny:
+		return m.Prefix == ""
+	case match.SuffixAny:
+		return m.Suffix == ""
+	case match.PrefixSuffix:
+		return m.Prefix == "" && m.Suffix == ""
+	case match.Contains:
+		return m.Not != (m.Needle == "")
+	case match.Single:
+		return !slices.Contains(m.Separators, utf8.RuneError)
+	case match.List:
+		return m.Not != slices.Contains(m.List, utf8.RuneError)
+	case match.Range:
+		return m.Not != (m.Lo <= utf8.RuneError && utf8.RuneError <= m.Hi)
+	case match.Min:
+		return m.Limit <= 0
+	case match.Max:
+		return m.Limit >= 0
+	case match.EveryOf:
+		for _, child := range m.Matchers {
+			if !matcherCanMatchEmpty(child) {
+				return false
+			}
+		}
+		return true
+	case match.AnyOf:
+		return slices.ContainsFunc(m.Matchers, matcherCanMatchEmpty)
+	case match.Row:
+		return m.RunesLength == 0
+	case match.BTree:
+		return false
+	default:
+		return true
+	}
+}
+
+func matcherIndexCanMatchEmpty(matcher match.Matcher) bool {
+	switch m := matcher.(type) {
+	case match.Nothing, match.Super, match.Any, match.Max:
+		return true
+	case match.Text:
+		return m.Str == ""
+	case match.Prefix:
+		return m.Prefix == ""
+	case match.Suffix:
+		return m.Suffix == ""
+	case match.PrefixAny:
+		return m.Prefix == ""
+	case match.SuffixAny:
+		return m.Suffix == ""
+	case match.PrefixSuffix:
+		return m.Prefix == "" && m.Suffix == ""
+	case match.Contains:
+		return m.Not != (m.Needle == "")
+	case match.Single, match.List, match.Range, match.Min, match.BTree:
+		return false
+	case match.EveryOf:
+		for _, child := range m.Matchers {
+			if !matcherIndexCanMatchEmpty(child) {
+				return false
+			}
+		}
+		return true
+	case match.AnyOf:
+		return slices.ContainsFunc(m.Matchers, matcherIndexCanMatchEmpty)
+	case match.Row:
+		return m.RunesLength == 0
+	default:
+		return true
+	}
+}
+
+func isRowInnerOrLast(ctx globRegexContext) bool {
+	return ctx == globCtxRowInner ||
+		ctx == globCtxTopRowLast ||
+		ctx == globCtxBTreeNoRightRowLast ||
+		ctx == globCtxBTreeSuperRightRowLast
+}
+
+func isIndexContext(ctx globRegexContext) bool {
+	return ctx == globCtxBTreeNoRight ||
+		ctx == globCtxBTreeSuperRight ||
+		ctx == globCtxIndexOtherRight
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func allASCIIRunes(values []rune) bool {
+	for _, r := range values {
+		if r >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 func writeRegexClass(expression *strings.Builder, values []rune) {
@@ -767,10 +1372,10 @@ func globString(g services.GlobAttr) string {
 func regexMap(values map[string]*services.RegexpAttr) map[string]string {
 	out := make(map[string]string, len(values))
 	for key, value := range values {
-		if value == nil || !value.IsSet() {
+		if value == nil {
 			continue
 		}
-		out[key] = regexString(*value)
+		out[key] = regexMapPattern(value)
 	}
 	return out
 }
@@ -778,12 +1383,22 @@ func regexMap(values map[string]*services.RegexpAttr) map[string]string {
 func regexMetadataMap(values services.MetadataRegexMap) map[string]string {
 	out := make(map[string]string, len(values))
 	for key, value := range values {
-		if key == services.AttrNamespace || value == nil || !value.IsSet() {
+		if key == services.AttrNamespace || value == nil {
 			continue
 		}
-		out[key] = regexString(*value)
+		out[key] = regexMapPattern(value)
 	}
 	return out
+}
+
+func regexMapPattern(value *services.RegexpAttr) string {
+	if !value.IsSet() {
+		return ".*"
+	}
+	if expr := regexString(*value); expr != "" {
+		return expr
+	}
+	return ".*"
 }
 
 func regexString(r services.RegexpAttr) string {

@@ -272,6 +272,9 @@ func migrateConfigForModeWithOptions(
 	if err := validateMigratableSelectorRefinements(cfg); err != nil {
 		return nil, "", false, err
 	}
+	if err := convert.ValidateMigratableGlobSelectors(cfg); err != nil {
+		return nil, "", false, err
+	}
 
 	doc, ext := convert.RuntimeToV2(cfg)
 	if !cfg.Enabled(obi.FeatureAppO11y) {

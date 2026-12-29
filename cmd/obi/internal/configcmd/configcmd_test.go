@@ -21,6 +21,8 @@ import (
 
 	"go.opentelemetry.io/obi/internal/config/convert"
 	"go.opentelemetry.io/obi/internal/config/schema"
+	"go.opentelemetry.io/obi/pkg/appolly/discover"
+	"go.opentelemetry.io/obi/pkg/appolly/services"
 	obiconfig "go.opentelemetry.io/obi/pkg/config"
 	featureexport "go.opentelemetry.io/obi/pkg/export"
 	"go.opentelemetry.io/obi/pkg/export/attributes"
@@ -1882,6 +1884,164 @@ otel_traces_export:
 	)
 }
 
+func TestMigrateConfigRejectsUnconvertibleUnicodeGlobExclusion(t *testing.T) {
+	input := []byte(`
+executable_path: "^/srv/api$"
+discovery:
+  exclude_instrument:
+    - exe_path: "/srv/é?"
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`)
+
+	for _, tc := range []struct {
+		name string
+		mode validationMode
+		opts migrationOptions
+	}{
+		{name: "standalone", mode: validationModeStandalone},
+		{name: "standalone allow partial", mode: validationModeStandalone, opts: migrationOptions{allowPartial: true}},
+		{name: "receiver", mode: validationModeReceiver},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output, _, _, err := migrateConfigForModeWithOptions(input, tc.mode, tc.opts)
+			require.ErrorContains(t, err, "discovery.exclude_instrument[0].exe_path")
+			require.ErrorContains(t, err, "/srv/é?")
+			require.Empty(t, output)
+		})
+	}
+}
+
+func TestMigrateConfigRejectsBTreeNullableGlobExclusion(t *testing.T) {
+	for _, pattern := range []string{"a*{b,}", "*{,a}", "aba{{a,b?},[!ab]}"} {
+		t.Run(pattern, func(t *testing.T) {
+			input := fmt.Appendf(nil, `
+executable_path: "^/srv/api$"
+discovery:
+  exclude_instrument:
+    - exe_path: %q
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`, pattern)
+
+			output, _, _, err := migrateConfigForModeWithOptions(input, validationModeStandalone, migrationOptions{})
+			require.ErrorContains(t, err, "discovery.exclude_instrument[0].exe_path")
+			require.ErrorContains(t, err, pattern)
+			require.Empty(t, output)
+		})
+	}
+}
+
+func TestMigrateConfigPreservesRangeRuneErrorAndPrefixSuffixOverlap(t *testing.T) {
+	output, _, err := migrateConfig([]byte(`
+executable_path: "^/srv/api$"
+discovery:
+  exclude_instrument:
+    - exe_path: "[a-𐀀]"
+    - exe_path: "/srv/*/foo"
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`))
+	require.NoError(t, err)
+
+	doc, _, err := schema.ParseStandaloneYAML(output)
+	require.NoError(t, err)
+	runtimeConfig, err := convert.DocumentToRuntime(doc)
+	require.NoError(t, err)
+	require.Len(t, runtimeConfig.Discovery.ExcludeServices, 2)
+	require.True(t, runtimeConfig.Discovery.ExcludeServices[0].Path.MatchString(""))
+	require.True(t, runtimeConfig.Discovery.ExcludeServices[1].Path.MatchString("/srv/foo"))
+	require.True(t, runtimeConfig.Discovery.ExcludeServices[1].Path.MatchString("/srv/x/foo"))
+	require.False(t, runtimeConfig.Discovery.ExcludeServices[1].Path.MatchString("/srv/fo"))
+}
+
+func TestMigrateConfigPreservesUnicodeGlobWithoutRegexSelection(t *testing.T) {
+	output, _, err := migrateConfig([]byte(`
+discovery:
+  instrument:
+    - exe_path: "/srv/api"
+  exclude_instrument:
+    - exe_path: "/srv/é?"
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`))
+	require.NoError(t, err)
+
+	doc, _, err := schema.ParseStandaloneYAML(output)
+	require.NoError(t, err)
+	runtimeConfig, err := convert.DocumentToRuntime(doc)
+	require.NoError(t, err)
+	require.Len(t, runtimeConfig.Discovery.ExcludeInstrument, 1)
+	require.False(t, runtimeConfig.Discovery.ExcludeInstrument[0].Path.MatchString("/srv/éx"))
+}
+
+func TestMigrateConfigRejectsInvalidUTF8DivergingGlobExclusion(t *testing.T) {
+	for _, tc := range []struct {
+		pattern    string
+		invalidSeq string
+		literalRep string
+	}{
+		{pattern: "*a?", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+		{pattern: "*{a?,bb}", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+		{pattern: "*a[!/]", invalidSeq: "/srv/a\xff", literalRep: "/srv/a\xef\xbf\xbd"},
+		{pattern: "prod-{api,worker}-[!0-9]", invalidSeq: "prod-api-\xff", literalRep: "prod-api-\xef\xbf\xbd"},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			legacy := services.NewGlob(tc.pattern)
+			require.True(t, legacy.MatchString(tc.invalidSeq))
+			require.False(t, legacy.MatchString(tc.literalRep))
+
+			input := fmt.Appendf(nil, `
+executable_path: "^/srv/api$"
+discovery:
+  exclude_instrument:
+    - exe_path: %q
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`, tc.pattern)
+
+			output, _, _, err := migrateConfigForModeWithOptions(input, validationModeStandalone, migrationOptions{})
+			require.ErrorContains(t, err, "discovery.exclude_instrument[0].exe_path")
+			require.ErrorContains(t, err, tc.pattern)
+			require.Empty(t, output)
+		})
+	}
+}
+
+func TestMigrateConfigPreservesNegatedRepeatOver1000(t *testing.T) {
+	pattern := strings.Repeat("[!a]", 1001)
+	input := fmt.Appendf(nil, `
+executable_path: "^/srv/api$"
+discovery:
+  exclude_instrument:
+    - exe_path: %q
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`, pattern)
+
+	output, _, err := migrateConfig(input)
+	require.NoError(t, err)
+
+	doc, _, err := schema.ParseStandaloneYAML(output)
+	require.NoError(t, err)
+	runtimeConfig, err := convert.DocumentToRuntime(doc)
+	require.NoError(t, err)
+	require.Len(t, runtimeConfig.Discovery.ExcludeServices, 1)
+	matcher := runtimeConfig.Discovery.ExcludeServices[0].Path
+	require.False(t, matcher.MatchString(strings.Repeat("b", 1000)))
+	require.True(t, matcher.MatchString(strings.Repeat("b", 1001)))
+	require.False(t, matcher.MatchString(strings.Repeat("b", 1002)))
+	require.False(t, matcher.MatchString(strings.Repeat("b", 1000)+"a"))
+	require.True(t, matcher.MatchString(strings.Repeat("b", 1000)+"\xff"))
+	require.True(t, matcher.MatchString(strings.Repeat("b", 1000)+"\xef\xbf\xbd"))
+}
+
 func TestMigrateConfigSupportsDeprecatedPathRegexp(t *testing.T) {
 	output, _, err := migrateConfig([]byte(`
 discovery:
@@ -1910,6 +2070,339 @@ otel_traces_export:
 	}
 	require.True(t, matchesDefault)
 	require.True(t, matchesPrivate)
+}
+
+func TestMigrateConfigPreservesEmptyKubernetesMapEntries(t *testing.T) {
+	matchesAttrs := func(sel services.Selector, meta, labels, annotations map[string]string) bool {
+		for k, m := range sel.RangeMetadata() {
+			if v, ok := meta[k]; !ok || !m.MatchString(v) {
+				return false
+			}
+		}
+		for k, m := range sel.RangePodLabels() {
+			if v, ok := labels[k]; !ok || !m.MatchString(v) {
+				return false
+			}
+		}
+		for k, m := range sel.RangePodAnnotations() {
+			if v, ok := annotations[k]; !ok || !m.MatchString(v) {
+				return false
+			}
+		}
+		return true
+	}
+
+	fields := []struct {
+		yaml        string
+		metaKey     string
+		labelKey    string
+		annotationK string
+	}{
+		{yaml: `k8s_pod_labels: {team: ""}`, labelKey: "team"},
+		{yaml: `k8s_pod_annotations: {team: ""}`, annotationK: "team"},
+		{yaml: `k8s_namespace: ""`, metaKey: services.AttrNamespace},
+		{yaml: `k8s_deployment_name: ""`, metaKey: services.AttrDeploymentName},
+		{yaml: `k8s_pod_labels: {team: "*"}`, labelKey: "team"},
+	}
+
+	for _, mode := range []struct {
+		name      string
+		include   string
+		exclude   string
+		regexMode bool
+		useDefs   bool
+	}{
+		{
+			name:      "regex selection with exclude_instrument",
+			include:   "executable_path: '^/srv/api$'",
+			exclude:   "  exclude_instrument:",
+			regexMode: true,
+		},
+		{
+			name:      "glob selection with exclude_instrument",
+			include:   "discovery:\n  instrument:\n    - exe_path: '/srv/api*'",
+			exclude:   "  exclude_instrument:",
+			regexMode: false,
+		},
+		{
+			name:      "regex selection with default_exclude_instrument",
+			include:   "executable_path: '^/srv/api$'",
+			exclude:   "  default_exclude_instrument:",
+			regexMode: true,
+			useDefs:   true,
+		},
+		{
+			name:      "glob selection with default_exclude_instrument",
+			include:   "discovery:\n  instrument:\n    - exe_path: '/srv/api*'",
+			exclude:   "  default_exclude_instrument:",
+			regexMode: false,
+			useDefs:   true,
+		},
+		{
+			name:      "deprecated regex selection with default_exclude_services",
+			include:   "discovery:\n  services:\n    - exe_path: '^/srv/api$'",
+			exclude:   "  default_exclude_services:",
+			regexMode: true,
+			useDefs:   true,
+		},
+	} {
+		for _, field := range fields {
+			for _, exeLine := range []string{"exe_path: '/srv/api*'", `exe_path: ""`, ""} {
+				if mode.name == "deprecated regex selection with default_exclude_services" && exeLine == "exe_path: '/srv/api*'" {
+					exeLine = "exe_path: '^/srv/api$'"
+				}
+				fieldYAML := field.yaml
+				if mode.name == "deprecated regex selection with default_exclude_services" && fieldYAML == `k8s_pod_labels: {team: "*"}` {
+					fieldYAML = `k8s_pod_labels: {team: ".*"}`
+				}
+				name := fmt.Sprintf("%s/%s/exe=%q", mode.name, fieldYAML, exeLine)
+				t.Run(name, func(t *testing.T) {
+					var buf strings.Builder
+					if strings.HasPrefix(mode.include, "discovery:") {
+						buf.WriteString(mode.include)
+						buf.WriteByte('\n')
+					} else {
+						buf.WriteString(mode.include)
+						buf.WriteString("\ndiscovery:\n")
+					}
+					buf.WriteString(mode.exclude)
+					buf.WriteByte('\n')
+					buf.WriteString("    - ")
+					buf.WriteString(fieldYAML)
+					buf.WriteByte('\n')
+					if exeLine != "" {
+						buf.WriteString("      ")
+						buf.WriteString(exeLine)
+						buf.WriteByte('\n')
+					}
+					if !mode.useDefs {
+						buf.WriteString("  default_exclude_instrument: []\n")
+					}
+					buf.WriteString("otel_traces_export:\n  endpoint: http://collector:4317\n")
+
+					inputPath := filepath.Join(t.TempDir(), "probe.yaml")
+					require.NoError(t, os.WriteFile(inputPath, []byte(buf.String()), 0o600))
+
+					var stdout, stderr bytes.Buffer
+					handled, code := MaybeRun([]string{"config", "migrate", inputPath}, &stdout, &stderr)
+					require.True(t, handled)
+					require.Equal(t, ExitSuccess, code, stderr.String())
+					require.Contains(t, stderr.String(), "migrated v1 config to OBI config v2")
+
+					doc, _, err := schema.ParseStandaloneYAML(obiconfig.ReplaceEnv(stdout.Bytes()))
+					require.NoError(t, err)
+					rt, err := convert.DocumentToRuntime(doc)
+					require.NoError(t, err)
+
+					var sel services.Selector
+					if mode.regexMode {
+						require.Len(t, rt.Discovery.ExcludeServices, 1)
+						sel = &rt.Discovery.ExcludeServices[0]
+					} else {
+						require.Len(t, rt.Discovery.ExcludeInstrument, 1)
+						sel = &rt.Discovery.ExcludeInstrument[0]
+					}
+					if exeLine == `exe_path: ""` || exeLine == "" {
+						require.False(t, sel.GetPath().IsSet())
+					} else {
+						require.True(t, sel.GetPath().MatchString("/srv/api"))
+					}
+
+					require.False(t, matchesAttrs(sel, nil, nil, nil))
+					emptyMeta, emptyLabels, emptyAnnotations := map[string]string{}, map[string]string{}, map[string]string{}
+					valMeta, valLabels, valAnnotations := map[string]string{}, map[string]string{}, map[string]string{}
+					if field.metaKey != "" {
+						emptyMeta[field.metaKey] = ""
+						valMeta[field.metaKey] = "x"
+					}
+					if field.labelKey != "" {
+						emptyLabels[field.labelKey] = ""
+						valLabels[field.labelKey] = "x"
+					}
+					if field.annotationK != "" {
+						emptyAnnotations[field.annotationK] = ""
+						valAnnotations[field.annotationK] = "x"
+					}
+					require.True(t, matchesAttrs(sel, emptyMeta, emptyLabels, emptyAnnotations))
+					require.True(t, matchesAttrs(sel, valMeta, valLabels, valAnnotations))
+				})
+			}
+		}
+	}
+
+	t.Run("unset k8s entry does not hide unconvertible sibling", func(t *testing.T) {
+		input := []byte(`
+executable_path: '^/srv/api$'
+discovery:
+  exclude_instrument:
+    - k8s_namespace: ""
+      k8s_deployment_name: "/srv/é?"
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`)
+		output, _, _, err := migrateConfigForModeWithOptions(input, validationModeStandalone, migrationOptions{})
+		require.ErrorContains(t, err, "discovery.exclude_instrument[0].k8s_deployment_name")
+		require.ErrorContains(t, err, "/srv/é?")
+		require.Empty(t, output)
+	})
+
+	t.Run("instrument and exclude_services empty k8s map values fail closed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			yaml    string
+			wantErr string
+		}{
+			{
+				name: "instrument",
+				yaml: `
+discovery:
+  instrument:
+    - exe_path: '/srv/api*'
+      k8s_pod_labels: {team: ""}
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`,
+				wantErr: "discovery.instrument[0].k8s_pod_labels.team",
+			},
+			{
+				name: "exclude_services",
+				yaml: `
+discovery:
+  services:
+    - exe_path: '^/srv/api$'
+  exclude_services:
+    - exe_path: '^/srv/api$'
+      k8s_pod_labels: {team: ""}
+  default_exclude_services: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`,
+				wantErr: "discovery.exclude_services[0].k8s_pod_labels.team",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, _, err := migrateConfig([]byte(tc.yaml))
+				require.ErrorContains(t, err, tc.wantErr)
+			})
+		}
+	})
+}
+
+func TestMigrateConfigPreservesEscapedCommaPodAnnotation(t *testing.T) {
+	isExcluded := func(criteria []services.Selector, exePath string, meta, annotations map[string]string) bool {
+		for _, sel := range criteria {
+			if sel.GetPath().IsSet() {
+				if !sel.GetPath().MatchString(exePath) {
+					continue
+				}
+			} else if sel.GetPathRegexp().IsSet() && !sel.GetPathRegexp().MatchString(exePath) {
+				continue
+			}
+			matched := true
+			for k, m := range sel.RangeMetadata() {
+				if v, ok := meta[k]; !ok || !m.MatchString(v) {
+					matched = false
+					break
+				}
+			}
+			for k, m := range sel.RangePodAnnotations() {
+				if v, ok := annotations[k]; !ok || !m.MatchString(v) {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return true
+			}
+		}
+		return false
+	}
+
+	roleCases := []struct {
+		name        string
+		annotations map[string]string
+		want        bool
+	}{
+		{name: "a", annotations: map[string]string{"role": "a"}, want: false},
+		{name: "b", annotations: map[string]string{"role": "b"}, want: false},
+		{name: "a,b", annotations: map[string]string{"role": "a,b"}, want: true},
+		{name: "c", annotations: map[string]string{"role": "c"}, want: true},
+		{name: "x", annotations: map[string]string{"role": "x"}, want: false},
+		{name: "empty", annotations: map[string]string{"role": ""}, want: false},
+		{name: "missing", annotations: nil, want: false},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		input     string
+		regexMode bool
+	}{
+		{
+			name: "glob mode",
+			input: `
+discovery:
+  instrument:
+    - exe_path: "/srv/*"
+  exclude_instrument:
+    - exe_path: "/srv/*"
+      k8s_pod_annotations: {role: '{a\,b,c}'}
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`,
+		},
+		{
+			name: "forced regex mode",
+			input: `
+executable_path: "^/srv/api$"
+discovery:
+  exclude_instrument:
+    - exe_path: "/srv/*"
+      k8s_pod_annotations: {role: '{a\,b,c}'}
+  default_exclude_instrument: []
+otel_traces_export:
+  endpoint: http://collector:4317
+`,
+			regexMode: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origCfg, _, err := loadV1ConfigForMode([]byte(tc.input), validationModeStandalone, false)
+			require.NoError(t, err)
+
+			output, _, err := migrateConfig([]byte(tc.input))
+			require.NoError(t, err)
+			require.NoError(t, validateConfig(output, validationModeStandalone))
+
+			doc, _, err := schema.ParseStandaloneYAML(obiconfig.ReplaceEnv(output))
+			require.NoError(t, err)
+			require.Len(t, doc.Extensions.OBI.Capture.Rules, 3)
+			excludeRule := doc.Extensions.OBI.Capture.Rules[0]
+			require.Equal(t, "exclude-otlp-exporters", doc.Extensions.OBI.Capture.Rules[1].Name)
+			if tc.regexMode {
+				require.Equal(t, "(?s)^(?:(?:a,b|c))$", excludeRule.Match.Kubernetes.PodAnnotationsRegex["role"])
+				require.Empty(t, excludeRule.Match.Kubernetes.PodAnnotations)
+			} else {
+				require.Equal(t, []string{`{a\,b,c}`}, excludeRule.Match.Kubernetes.PodAnnotations["role"])
+				require.Empty(t, excludeRule.Match.Kubernetes.PodAnnotationsRegex)
+			}
+
+			afterCfg, err := convert.DocumentToRuntime(doc)
+			require.NoError(t, err)
+
+			origCriteria := discover.ExcludingCriteria(origCfg)
+			afterCriteria := discover.ExcludingCriteria(afterCfg)
+			meta := map[string]string{services.AttrNamespace: "test"}
+			for _, rc := range roleCases {
+				before := isExcluded(origCriteria, "/srv/api", meta, rc.annotations)
+				after := isExcluded(afterCriteria, "/srv/api", meta, rc.annotations)
+				require.Equal(t, rc.want, before, "before role=%s", rc.name)
+				require.Equal(t, rc.want, after, "after role=%s", rc.name)
+			}
+		})
+	}
 }
 
 func TestMigrateConfigRejectsCustomLanguageDetectionSkips(t *testing.T) {
