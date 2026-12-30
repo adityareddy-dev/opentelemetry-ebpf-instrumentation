@@ -407,7 +407,8 @@ func newMetricsReporter(
 
 	mr.pidTracker = NewPidServiceTracker()
 
-	if !jointMetricsCfg.DisableTargetInfo {
+	// The OTLP resource already carries the service's attributes, so the info metrics are opt-in.
+	if enabled := jointMetricsCfg.TargetInfoEnabled; enabled != nil && *enabled {
 		if err := mr.setupSystemMetrics(); err != nil {
 			return nil, err
 		}
@@ -1156,8 +1157,8 @@ func (mr *MetricsReporter) tracesResourceAttributes(service *svc.Attrs) attribut
 // spanMetricAttributes follow a given specification, so their attribute getters are predefined and can't be
 // selected by the user.
 //
-// The host id is absent by design: it lives on the resource (otelcfg.resourceAttrs), which both
-// exporters render as target_info{host_id}.
+// The host id is absent by design: it lives on the resource (otelcfg.resourceAttrs), which the
+// Prometheus exporter renders as target_info{host_id}.
 func (mr *MetricsReporter) spanMetricAttributes() []attributes.Field[*request.Span, attribute.KeyValue] {
 	return attributes.OpenTelemetryGetters(
 		mr.attrGetters, []attr.Name{

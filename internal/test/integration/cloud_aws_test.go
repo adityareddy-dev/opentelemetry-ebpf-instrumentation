@@ -74,8 +74,9 @@ func TestCloudResourceMetadata_AWS(t *testing.T) {
 func testAWSMetrics(t *testing.T, pq promtest.Client, serviceName, exporter string) {
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {
 		// attribute values taken from aws-metadata-mock.json
+		// the Collector builds target_info from the metric resource and names the service in job
 		query := `target_info{` +
-			`service_name="` + serviceName + `",` +
+			`job="integration-test/` + serviceName + `",` +
 			`exported="` + exporter + `",` +
 			`cloud_account_id="0123456789",` +
 			`cloud_availability_zone="us-east-1f",` +

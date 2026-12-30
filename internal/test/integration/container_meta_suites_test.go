@@ -70,6 +70,18 @@ func testContainerMetaMetrics(t *testing.T, exporter string) {
 		`}`)
 	require.NoError(t, err)
 	assert.NotEmpty(t, results)
+
+	// traces_target_info can arrive one export later than the request metric
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		results, err := pq.Query(`traces_target_info{` +
+			`exported="` + exporter + `",` +
+			`container_id=~"[0-9a-fA-F]{12}",` +
+			`container_name="integration-testserver-as-in-compose-1",` +
+			`service_name="testserver-as-in-compose"` +
+			`}`)
+		require.NoError(ct, err)
+		assert.NotEmpty(ct, results)
+	}, testTimeout, 100*time.Millisecond)
 }
 
 func testContainerMetaTraces(t *testing.T) {

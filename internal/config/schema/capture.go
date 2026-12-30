@@ -197,10 +197,11 @@ type MetricsTelemetry struct {
 // CaptureMetrics selects the metric families emitted by OBI.
 type CaptureMetrics struct {
 	Features   []string          `yaml:"features"`
-	TargetInfo CaptureTargetInfo `yaml:"target_info"`
+	TargetInfo CaptureTargetInfo `yaml:"target_info,omitempty"`
 }
 
-// CaptureTargetInfo controls the target.info and traces.target.info metrics.
+// CaptureTargetInfo controls the target.info and traces.target.info metrics. Omitted enabled keeps
+// them on the Prometheus endpoint and out of OTLP.
 type CaptureTargetInfo struct {
 	Enabled *bool `yaml:"enabled,omitempty"`
 }

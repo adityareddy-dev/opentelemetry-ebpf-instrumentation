@@ -1042,8 +1042,7 @@
               "properties": {
                 "enabled": {
                   "type": "boolean",
-                  "default": true,
-                  "description": "Export the target.info and traces.target.info metrics.\nIf omitted, true is used.\n"
+                  "description": "Export the target.info and traces.target.info metrics over OTLP and through the Prometheus reader.\nIf omitted, only the Prometheus reader exports them.\n"
                 }
               }
             }

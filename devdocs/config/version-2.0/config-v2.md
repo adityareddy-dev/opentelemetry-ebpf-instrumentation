@@ -751,7 +751,8 @@ metrics and the conflict between the two span metric formats.
 
 ### `capture.metrics.target_info`
 
-Turn off the `target.info` and `traces.target.info` metrics. For standalone OBI:
+Choose which exporters send the `target.info` and `traces.target.info` metrics,
+named `target_info` and `traces_target_info` in Prometheus. For standalone OBI:
 
 ```yaml
 extensions:
@@ -760,24 +761,35 @@ extensions:
     capture:
       metrics:
         target_info:
-          enabled: false
+          enabled: true
 ```
 
 In receiver mode, place this at `metrics.target_info.enabled` in the OBI
 receiver body.
 
-`enabled` defaults to `true`. When `false`, OBI exports neither metric over
-OTLP, and the Prometheus reader exports neither `target_info` nor
-`traces_target_info`. Other metrics, including runtime metrics, keep their
-labels. Turn it off when the pipeline already derives `target_info` from the
-OTLP resource, for example an OTLP-to-Prometheus exporter, to avoid duplicate
-series.
+| `enabled` | OTLP and receiver mode | Prometheus reader |
+| --- | --- | --- |
+| omitted | not sent | exported |
+| `true` | sent | exported |
+| `false` | not sent | not exported |
 
-Keep the default when Prometheus scrapes OBI's Prometheus endpoint directly.
+The OTLP resource already carries the service's attributes, and an
+OTLP-to-Prometheus exporter derives `target_info` from them. With `true`, such a
+pipeline gets duplicate series. Set `true` when an OTLP consumer needs one of
+these:
+
+- services that run without traffic. OBI sends `target.info` for as long as the
+  service runs, while the resource arrives only with the service's other
+  metrics.
+- `traces.target.info`, which OTLP-to-Prometheus exporters do not derive.
+
+Do not set `false` when Prometheus scrapes OBI's Prometheus endpoint directly.
 There, `target_info` and `traces_target_info` are the only series that carry
-the resource attributes, so queries that join on them lose that data. The
-option applies to both exporters, so when OBI exports OTLP and serves a
-scraped Prometheus endpoint at the same time, keep it enabled.
+the resource attributes, so queries that join on them lose that data. Other
+metrics, including runtime metrics, keep their labels.
+
+Config v1 has no such setting. To send these metrics over OTLP,
+[migrate to Config v2](migration.md) and set `true`.
 
 The declarative Prometheus exporter field `without_target_info` is not
 supported; use this option instead.
@@ -1439,8 +1451,9 @@ matching the detected host can rename local processes.
 Discovery refreshes at `enrich.enrichers.cloud.refresh_interval` and has a
 30-second deadline per refresh. Failed refreshes retain the last complete
 inventory. Successful refreshes remove stale mappings and update tracked
-processes, including `target_info`, without waiting for application traffic.
-After membership removal, a process returns to its original automatic name.
+processes, including `target_info` if it is exported, without waiting for
+application traffic. After membership removal, a process returns to its original
+automatic name.
 
 Private IPv4 and IPv6 addresses resolve to scale-set names. If multiple VMs
 share an address across networks in the selected resource group, that ambiguous

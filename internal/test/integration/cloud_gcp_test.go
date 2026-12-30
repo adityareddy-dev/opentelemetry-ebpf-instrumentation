@@ -73,8 +73,9 @@ func TestCloudResourceMetadata_GCP(t *testing.T) {
 func testGCPMetrics(t *testing.T, pq promtest.Client, serviceName, exporter string) {
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {
 		// attribute values taken from gcp-imds/nginx.conf mock
+		// the Collector builds target_info from the metric resource and names the service in job
 		query := `target_info{` +
-			`service_name="` + serviceName + `",` +
+			`job="integration-test/` + serviceName + `",` +
 			`exported="` + exporter + `",` +
 			`cloud_account_id="my-test-project",` +
 			`cloud_availability_zone="us-central1-a",` +

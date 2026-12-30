@@ -138,14 +138,12 @@ func testECSServiceResolution(t *testing.T, discover bool) {
 	}, testTimeout, 100*time.Millisecond)
 	available.Store(true)
 
-	for _, exporter := range []string{"prometheus", "otel"} {
-		for _, service := range []string{"ecs-frontend", "ecs-backend"} {
-			require.EventuallyWithT(t, func(ct *assert.CollectT) {
-				results, err := pq.Query(fmt.Sprintf(`target_info{exported=%q,service_name=%q}`, exporter, service))
-				require.NoError(ct, err)
-				assert.NotEmpty(ct, results)
-			}, testTimeout, 100*time.Millisecond)
-		}
+	for _, service := range []string{"ecs-frontend", "ecs-backend"} {
+		require.EventuallyWithT(t, func(ct *assert.CollectT) {
+			results, err := pq.Query(fmt.Sprintf(`target_info{exported="prometheus",service_name=%q}`, service))
+			require.NoError(ct, err)
+			assert.NotEmpty(ct, results)
+		}, testTimeout, 100*time.Millisecond)
 	}
 	httpClient := &http.Client{Timeout: time.Second}
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {

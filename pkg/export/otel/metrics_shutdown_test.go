@@ -107,7 +107,7 @@ func TestAppMetrics_FinalExportOnShutdown(t *testing.T) {
 		ctx,
 		&global.ContextInfo{OTELMetricsExporter: &otelcfg.MetricsExporterInstancer{Cfg: mcfg}},
 		mcfg,
-		&perapp.GlobalMetricsConfig{Features: export.FeatureApplicationRED},
+		&perapp.GlobalMetricsConfig{Features: export.FeatureApplicationRED, TargetInfoEnabled: new(true)},
 		&attributes.SelectorConfig{},
 		request.UnresolvedNames{},
 		spans,

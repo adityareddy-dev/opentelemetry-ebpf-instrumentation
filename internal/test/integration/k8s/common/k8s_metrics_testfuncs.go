@@ -221,9 +221,9 @@ func FeatureGraphMetricsAnnotatedServer() features.Feature {
 		Setup(pinger.Deploy()).
 		Teardown(pinger.Delete()).
 		Teardown(server.Delete()).
-		Assess("target info uses the annotated name",
-			testMetricsDecoration([]string{"traces_target_info"},
-				`{k8s_deployment_name="inventory-api-v2",source="obi"}`,
+		Assess("server metrics use the annotated name",
+			testMetricsDecoration([]string{"http_server_request_duration_seconds_count"},
+				`{k8s_deployment_name="inventory-api-v2"}`,
 				map[string]string{"service_name": "^inventory$"})).
 		Assess("client-side graph metrics use the same name for the Service IP",
 			// Select the emitting client Pod so server-side metrics cannot satisfy this check.

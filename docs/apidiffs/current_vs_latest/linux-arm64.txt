@@ -493,8 +493,8 @@ Compatible changes:
   candidate: field ExemplarFilter string
 - go.opentelemetry.io/obi/pkg/export/otel/otelcfg: TracesConfig.DisableHTTPRequestPhaseSpans: added
   candidate: field DisableHTTPRequestPhaseSpans bool
-- go.opentelemetry.io/obi/pkg/export/otel/perapp: GlobalMetricsConfig.DisableTargetInfo: added
-  candidate: field DisableTargetInfo bool
+- go.opentelemetry.io/obi/pkg/export/otel/perapp: GlobalMetricsConfig.TargetInfoEnabled: added
+  candidate: field TargetInfoEnabled *bool
 - go.opentelemetry.io/obi/pkg/export/otel/tracesgen: GroupSpansOptions: added
   candidate: type GroupSpansOptions struct{RedactKeys []string; RedactionReplacement *string; SanitizeDBQueryText bool; DisableHTTPRequestPhaseSpans bool}
 - go.opentelemetry.io/obi/pkg/export/otel/tracesgen: GroupSpansWithOptions: added

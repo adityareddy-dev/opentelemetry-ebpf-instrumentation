@@ -279,6 +279,14 @@ section empty once drained.
   `rpc.method=S3/ListObjects`. Span metrics using `span.name` change accordingly;
   update queries that grouped V2 calls under `S3.ListObjects`. Legacy
   `ListObjects` calls are unchanged.
+- `target.info` and `traces.target.info` are off by default over OTLP and in the Collector
+  receiver. The resource still carries the service's attributes, and OTLP-to-Prometheus exporters
+  derive `target_info` from them while the service sends other metrics, but not
+  `traces_target_info`. The derived series identifies the service by `job` and can lack
+  `service_name`; update queries that filter `target_info` by `service_name`. To send both
+  metrics again, set `capture.metrics.target_info.enabled: true` in standalone Config v2 or
+  `metrics.target_info.enabled: true` in the Collector receiver. Config v1 has no such field.
+  OBI's Prometheus endpoint still exposes both by default, and `false` turns them off everywhere.
 - Go module namespace inference is off by default. To infer a missing `service.namespace` from
   the main Go module, set `capture.runtimes.go.infer_service_namespace: true` in standalone
   Config v2 or `runtimes.go.infer_service_namespace: true` in the Collector receiver.

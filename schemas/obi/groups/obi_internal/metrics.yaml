@@ -14,11 +14,12 @@ metrics:
     instrument: updowncounter
     unit: ""
     stability: development
-    requirement_level: recommended
+    requirement_level: opt_in
     brief: >
       `target.info` meta-metric, modeled after the Prometheus / OpenMetrics
       `target_info` convention. Emitted with value 1 to carry the resource
-      attributes of the originating service.
+      attributes of the originating service. Sent over OTLP only with
+      `capture.metrics.target_info.enabled: true`.
     attributes:
       - ref: instance
         requirement_level: recommended
@@ -147,11 +148,12 @@ metrics:
     instrument: updowncounter
     unit: ""
     stability: development
-    requirement_level: recommended
+    requirement_level: opt_in
     brief: >
       OBI counterpart of `target.info` for the traces pipeline. Carries the
       resource attribute set of every traced service so dashboards can
-      join trace metrics back to service identity.
+      join trace metrics back to service identity. Sent over OTLP only with
+      `capture.metrics.target_info.enabled: true`.
     attributes:
       - ref: source
         requirement_level: recommended

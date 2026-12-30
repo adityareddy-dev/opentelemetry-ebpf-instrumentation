@@ -535,7 +535,7 @@ func newReporter(
 		inputCh = input.Subscribe(msg.SubscriberName("prom.InputSpans"))
 	}
 	runtimeMetricsEnabled := runtimemetrics.EnabledFeatures(jointMetricsConfig.Features)
-	targetInfoEnabled := !jointMetricsConfig.DisableTargetInfo
+	targetInfoEnabled := jointMetricsConfig.TargetInfoEnabled == nil || *jointMetricsConfig.TargetInfoEnabled
 	var runtimeInputCh <-chan []runtimemetrics.RuntimeMetricSnapshot
 	if runtimeMetricCh != nil {
 		runtimeInputCh = runtimeMetricCh.Subscribe(msg.SubscriberName("prom.RuntimeMetrics"))

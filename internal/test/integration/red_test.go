@@ -153,19 +153,6 @@ func testSpanMetricsForHTTPLibraryOTelFormat(t *testing.T, svcName, svcNs string
 		val := totalPromCount(ct, results)
 		assert.LessOrEqual(ct, 3, val)
 	}, testTimeout, 100*time.Millisecond)
-
-	require.EventuallyWithT(t, func(ct *assert.CollectT) {
-		var err error
-		results, err = pq.Query(`traces_target_info{` +
-			`service_namespace="` + svcNs + `",` +
-			`service_name="` + svcName + `",` +
-			`telemetry_sdk_language="go"` +
-			`}`)
-		require.NoError(ct, err)
-		enoughPromResults(ct, results)
-		val := totalPromCount(ct, results)
-		assert.LessOrEqual(ct, 1, val) // we report this count for each service, doesn'ct matter how many calls
-	}, testTimeout, 100*time.Millisecond)
 }
 
 // **IMPORTANT** Tests must first call -> func testREDMetricsForHTTPLibrary(t *testing.T, url, svcName, svcNs string) {
@@ -207,19 +194,6 @@ func testSpanMetricsForJSONRPCHTTP(t *testing.T, svcName, svcNs string) {
 		enoughPromResults(ct, results)
 		val := totalPromCount(ct, results)
 		assert.LessOrEqual(ct, 3, val)
-	}, testTimeout, 100*time.Millisecond)
-
-	require.EventuallyWithT(t, func(ct *assert.CollectT) {
-		var err error
-		results, err = pq.Query(`traces_target_info{` +
-			`service_namespace="` + svcNs + `",` +
-			`service_name="` + svcName + `",` +
-			`telemetry_sdk_language="go"` +
-			`}`)
-		require.NoError(ct, err)
-		enoughPromResults(ct, results)
-		val := totalPromCount(ct, results)
-		assert.LessOrEqual(ct, 1, val) // we report this count for each service, doesn'ct matter how many calls
 	}, testTimeout, 100*time.Millisecond)
 }
 
@@ -927,6 +901,19 @@ func testPrometheusOBIBuildInfo(t *testing.T) {
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {
 		var err error
 		results, err = pq.Query(`obi_build_info{target_lang="go"}`)
+		require.NoError(ct, err)
+		require.NotEmpty(ct, results)
+	}, testTimeout, 100*time.Millisecond)
+}
+
+func testPrometheusTracesTargetInfo(t *testing.T) {
+	pq := promtest.Client{HostPort: prometheusHostPort}
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		results, err := pq.Query(`traces_target_info{` +
+			`service_namespace="integration-test",` +
+			`service_name="testserver",` +
+			`telemetry_sdk_language="go"` +
+			`}`)
 		require.NoError(ct, err)
 		require.NotEmpty(ct, results)
 	}, testTimeout, 100*time.Millisecond)

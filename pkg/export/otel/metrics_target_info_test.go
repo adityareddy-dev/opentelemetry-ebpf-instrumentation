@@ -5,7 +5,6 @@ package otel
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -25,21 +24,29 @@ import (
 )
 
 func TestTargetInfoEnabled(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
-			names := exportedMetricNames(t, enabled)
+	for _, tc := range []struct {
+		name    string
+		enabled *bool
+		want    bool
+	}{
+		{name: "not set"},
+		{name: "enabled", enabled: new(true), want: true},
+		{name: "disabled", enabled: new(false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			names := exportedMetricNames(t, tc.enabled)
 
 			assert.Contains(t, names, attributes.HTTPClientDuration.OTEL)
 			assert.Contains(t, names, attributes.SpanMetricsCallsOTel.OTEL)
 			for _, name := range []string{TargetInfo, TracesTargetInfo} {
 				_, found := names[name]
-				assert.Equal(t, enabled, found, name)
+				assert.Equal(t, tc.want, found, name)
 			}
 		})
 	}
 }
 
-func exportedMetricNames(t *testing.T, targetInfo bool) map[string]struct{} {
+func exportedMetricNames(t *testing.T, targetInfo *bool) map[string]struct{} {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -56,7 +63,7 @@ func exportedMetricNames(t *testing.T, targetInfo bool) map[string]struct{} {
 		mcfg,
 		&perapp.GlobalMetricsConfig{
 			Features:          features,
-			DisableTargetInfo: !targetInfo,
+			TargetInfoEnabled: targetInfo,
 		},
 		&attributes.SelectorConfig{},
 		request.UnresolvedNames{},

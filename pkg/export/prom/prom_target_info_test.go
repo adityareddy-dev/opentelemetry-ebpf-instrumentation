@@ -4,7 +4,6 @@
 package prom
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -66,7 +65,7 @@ func TestDetectedClusterNamePrecedence(t *testing.T) {
 	}
 }
 
-func newTargetInfoTestReporter(t *testing.T, enabled bool) (*metricsReporter, prometheus.Gatherer) {
+func newTargetInfoTestReporter(t *testing.T, enabled *bool) (*metricsReporter, prometheus.Gatherer) {
 	t.Helper()
 
 	registry := testutil.NewPrometheusServer(t)
@@ -76,7 +75,7 @@ func newTargetInfoTestReporter(t *testing.T, enabled bool) (*metricsReporter, pr
 		&PrometheusConfig{Port: registry.Port, Path: "/metrics", TTL: time.Minute, SpanMetricsServiceCacheSize: 10},
 		&perapp.GlobalMetricsConfig{
 			Features:          targetInfoTestFeatures,
-			DisableTargetInfo: !enabled,
+			TargetInfoEnabled: enabled,
 		},
 		&attributes.SelectorConfig{},
 		request.UnresolvedNames{},
@@ -116,16 +115,24 @@ func gatheredFamilies(t *testing.T, registry prometheus.Gatherer) map[string][]m
 }
 
 func TestTargetInfoEnabled(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
-			reporter, registry := newTargetInfoTestReporter(t, enabled)
+	for _, tc := range []struct {
+		name    string
+		enabled *bool
+		want    bool
+	}{
+		{name: "not set", want: true},
+		{name: "enabled", enabled: new(true), want: true},
+		{name: "disabled", enabled: new(false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reporter, registry := newTargetInfoTestReporter(t, tc.enabled)
 			service := targetInfoTestService()
 
 			reporter.createTargetInfos(&service)
 			families := gatheredFamilies(t, registry)
 			for _, name := range []string{TargetInfo, TracesTargetInfo} {
 				_, found := families[name]
-				assert.Equal(t, enabled, found, name)
+				assert.Equal(t, tc.want, found, name)
 			}
 
 			reporter.deleteTargetInfoMetrics(&service)
@@ -137,7 +144,7 @@ func TestTargetInfoEnabled(t *testing.T) {
 }
 
 func TestTargetInfoDisabledKeepsRuntimeMetricLabels(t *testing.T) {
-	goroutineLabels := func(enabled bool) []map[string]string {
+	goroutineLabels := func(enabled *bool) []map[string]string {
 		reporter, registry := newTargetInfoTestReporter(t, enabled)
 		goroutines := int64(12)
 		reporter.collectRuntimeMetrics([]runtimemetrics.RuntimeMetricSnapshot{{
@@ -149,8 +156,8 @@ func TestTargetInfoDisabledKeepsRuntimeMetricLabels(t *testing.T) {
 		return labels
 	}
 
-	enabled := goroutineLabels(true)
-	disabled := goroutineLabels(false)
+	enabled := goroutineLabels(new(true))
+	disabled := goroutineLabels(new(false))
 	assert.Equal(t, enabled, disabled)
 	assert.Equal(t, "orders", disabled[0]["service_name"])
 	assert.Equal(t, "prod/orders", disabled[0]["job"])

@@ -46,6 +46,8 @@ extensions:
             include: ["*"]
       metrics:
         features: [application, application_span_otel, application_service_graph, ebpf]
+        target_info:
+          enabled: true
       engine:
         debug:
           bpf: true

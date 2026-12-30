@@ -1917,7 +1917,7 @@ OBI-emitted rpc.server.call.duration
 
 ## `target.info`
 
-`target.info` meta-metric, modeled after the Prometheus / OpenMetrics `target_info` convention. Emitted with value 1 to carry the resource attributes of the originating service.
+`target.info` meta-metric, modeled after the Prometheus / OpenMetrics `target_info` convention. Emitted with value 1 to carry the resource attributes of the originating service. Sent over OTLP only with `capture.metrics.target_info.enabled: true`.
 
 | Instrument | Unit | Stability |
 | --- | --- | --- |
@@ -2008,7 +2008,7 @@ Duration distribution for observed spans, grouped by span name / kind / status.
 
 ## `traces.target.info`
 
-OBI counterpart of `target.info` for the traces pipeline. Carries the resource attribute set of every traced service so dashboards can join trace metrics back to service identity.
+OBI counterpart of `target.info` for the traces pipeline. Carries the resource attribute set of every traced service so dashboards can join trace metrics back to service identity. Sent over OTLP only with `capture.metrics.target_info.enabled: true`.
 
 | Instrument | Unit | Stability |
 | --- | --- | --- |
