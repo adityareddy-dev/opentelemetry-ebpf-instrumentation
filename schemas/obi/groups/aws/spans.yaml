@@ -49,7 +49,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if the port was observed on the connection
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: network.peer.address
         requirement_level:
@@ -112,7 +112,7 @@ spans:
       - ref: messaging.operation.type
         requirement_level:
           conditionally_required: if the operation maps to a semantic-convention operation type
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: network.peer.address
         requirement_level:
@@ -177,7 +177,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if the port was observed on the connection
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: network.peer.address
         requirement_level:

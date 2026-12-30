@@ -50,7 +50,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if using a port other than the default port for this DBMS and if `server.address` is set
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: span.metrics.skip
         requirement_level: opt_in
@@ -110,7 +110,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if using a port other than the default port for this DBMS and if `server.address` is set
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: span.metrics.skip
         requirement_level: opt_in
@@ -181,7 +181,7 @@ spans:
       - ref: server.port
         requirement_level:
           conditionally_required: if the port was observed on the connection
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
       - ref: span.metrics.skip
         requirement_level: opt_in

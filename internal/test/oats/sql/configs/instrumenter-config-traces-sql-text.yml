@@ -10,4 +10,4 @@ attributes:
     traces:
       include:
       - db.query.text
-      - service.peer.name
+      - server.service.name

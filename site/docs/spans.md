@@ -32,7 +32,7 @@ Name: `S3.{method}`, or `aws-api` when the S3 method was not read. `rpc.method` 
 | `rpc.system.name` | enum | `required` | stable | The Remote Procedure Call (RPC) system. | grpc; dubbo; connectrpc; jsonrpc; aws-api; onc_rpc |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.aws.sns.client`
@@ -62,7 +62,7 @@ Name, from the first template that applies: `SNS.{messaging.operation.name}`, `S
 | `network.protocol.version` | string | `recommended`: if the protocol version was observed on the wire | stable | The actual version of the protocol used for network communication. | 1.1; 2 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.aws.sqs.client`
@@ -91,7 +91,7 @@ Name, from the first template that applies: `SQS.{messaging.operation.name}`, `a
 | `network.protocol.version` | string | `recommended`: if the protocol version was observed on the wire | stable | The actual version of the protocol used for network communication. | 1.1; 2 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.db.client`
@@ -118,7 +118,7 @@ Name: Built per database system from the operation and its target, falling back 
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `recommended` | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if using a port other than the default port for this DBMS and if `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.db.server`
@@ -171,7 +171,7 @@ Name, from the first template that applies: `{db.query.summary}`, `{db.operation
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `recommended` | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if using a port other than the default port for this DBMS and if `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.dns`
@@ -222,7 +222,7 @@ Name, from the first template that applies: `{db.operation.name} {db.collection.
 | `network.protocol.version` | string | `recommended`: if the protocol version was observed on the wire | stable | The actual version of the protocol used for network communication. | 1.1; 2 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 | `url.full` | string | `required` | stable | Absolute URL describing a network resource according to [RFC3986](https://www.rfc-editor.org/rfc/rfc3986) | https://www.foo.bar/search?q=OpenTelemetry#SemConv; //localhost |
 
@@ -271,7 +271,7 @@ Name, from the first template that applies: `{gen_ai.operation.name} {gen_ai.req
 | `network.protocol.version` | string | `recommended`: if the protocol version was observed on the wire | stable | The actual version of the protocol used for network communication. | 1.1; 2 |
 | `server.address` | string | `recommended` | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.gen_ai.inference.client`
@@ -328,7 +328,7 @@ Name, from the first template that applies: `{gen_ai.operation.name} {gen_ai.req
 | `openai.response.system_fingerprint` | string | `recommended`: if the provider is OpenAI and the response reported a system fingerprint | development | A fingerprint to track any eventual change in the Generative AI environment. | fp_44709d6fcb |
 | `server.address` | string | `recommended` | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.gen_ai.rerank.client`
@@ -359,7 +359,7 @@ Name, from the first template that applies: `{gen_ai.operation.name} {gen_ai.req
 | `network.protocol.version` | string | `recommended`: if the protocol version was observed on the wire | stable | The actual version of the protocol used for network communication. | 1.1; 2 |
 | `server.address` | string | `recommended` | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.gen_ai.retrieval.client`
@@ -389,7 +389,7 @@ Name, from the first template that applies: `{gen_ai.operation.name} {gen_ai.dat
 | `network.protocol.version` | string | `recommended`: if the protocol version was observed on the wire | stable | The actual version of the protocol used for network communication. | 1.1; 2 |
 | `server.address` | string | `recommended` | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.graphql.server`
@@ -446,7 +446,7 @@ Name: The method, or `HTTP` when it is outside the semantic-convention enum, fol
 | `obi.http.response.observed` | boolean | `opt_in` | development | Present and false on an HTTP span whose response was never seen; absent otherwise. `http.response.status_code` is emitted instead once a response is observed. | false |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 | `url.full` | string | `conditionally_required`: if the scheme or the host was captured on the connection | stable | Absolute URL describing a network resource according to [RFC3986](https://www.rfc-editor.org/rfc/rfc3986) | https://www.foo.bar/search?q=OpenTelemetry#SemConv; //localhost |
 | `url.query` | string | `conditionally_required`: if the request carried a query string | stable | The [URI query](https://www.rfc-editor.org/rfc/rfc3986#section-3.4) component | q=OpenTelemetry |
@@ -510,7 +510,7 @@ Name, from the first template that applies: `ISO 8583 {mti}`.
 | `rrn` | string | `conditionally_required`: when field 37 is available in a supported reply or its matched request | development | Retrieval reference number from ISO 8583 field 37. | 000ABC123456 |
 | `server.address` | string | `conditionally_required`: if the server address is known | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the server port is known | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 | `stan` | string | `conditionally_required`: when field 11 is available in the reply or its matched request | development | Six-digit systems trace audit number from ISO 8583 field 11. | 000123 |
 
@@ -563,7 +563,7 @@ Name, from the first template that applies: `{rpc.method}`, `jsonrpc`.
 | `rpc.system.name` | enum | `required` | stable | The Remote Procedure Call (RPC) system. | grpc; dubbo; connectrpc; jsonrpc; aws-api; onc_rpc |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.jsonrpc.server`
@@ -625,7 +625,7 @@ Name, from the first template that applies: `{mcp.method.name} {gen_ai.tool.name
 | `rpc.response.status_code` | string | `conditionally_required`: if the response carried a JSON-RPC error code | release_candidate | **renamed** — use `rpc.status_code` instead. Deprecated, use `rpc.status_code` instead. | OK; DEADLINE_EXCEEDED; -32602 |
 | `server.address` | string | `recommended`: if the server address could be resolved | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `recommended`: when `server.address` is set | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.mcp.server`
@@ -682,7 +682,7 @@ Name: The operation followed by the exchange, `{messaging.operation.name} {excha
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.amqp.producer`
@@ -704,7 +704,7 @@ Name: The operation followed by the exchange, `{messaging.operation.name} {excha
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.kafka.consumer`
@@ -731,7 +731,7 @@ Name, from the first template that applies: `{messaging.operation.name} {messagi
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.kafka.producer`
@@ -756,7 +756,7 @@ Name, from the first template that applies: `{messaging.operation.name} {messagi
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.mqtt.consumer`
@@ -781,7 +781,7 @@ Name, from the first template that applies: `{messaging.operation.name}`.
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.mqtt.producer`
@@ -805,7 +805,7 @@ Name, from the first template that applies: `{messaging.operation.name} {messagi
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.nats.consumer`
@@ -830,7 +830,7 @@ Name, from the first template that applies: `{messaging.operation.name} {messagi
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.messaging.nats.producer`
@@ -855,7 +855,7 @@ Name, from the first template that applies: `{messaging.operation.name} {messagi
 | `network.peer.port` | int | `recommended`: if `network.peer.address` is set and the port is known | stable | Peer port number of the network connection. | 65123 |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.request.phase`
@@ -894,7 +894,7 @@ Name, from the first template that applies: `{rpc.method}`, `{rpc.system.name}`.
 | `rpc.system.name` | enum | `required` | stable | The Remote Procedure Call (RPC) system. | grpc; dubbo; connectrpc; jsonrpc; aws-api; onc_rpc |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.rpc.grpc.server`
@@ -948,7 +948,7 @@ Name, from the first template that applies: `{rpc.method}`, `onc_rpc`.
 | `rpc.system.name` | enum | `required` | stable | The Remote Procedure Call (RPC) system. | grpc; dubbo; connectrpc; jsonrpc; aws-api; onc_rpc |
 | `server.address` | string | `conditionally_required`: if the peer address was resolved from the connection | stable | Server domain name if available without reverse DNS lookup; otherwise, IP address or UNIX domain socket name. | example.com; 10.1.2.80; /tmp/my.sock |
 | `server.port` | int | `conditionally_required`: if the port was observed on the connection | stable | Server port number. | 80; 8080; 443 |
-| `service.peer.name` | string | `opt_in` | development | **deprecated** — Use `server.service.name` on the client side or `client.service.name` on the server side. Logical name of the service on the other side of the connection. SHOULD be equal to the actual [`service.name`](/docs/resource/README.md#service) resource attribute of the remote service if any. | shoppingcart |
+| `server.service.name` | string | `opt_in` | development | Logical name of the service acting as the server in a connection-based network interaction. | payments |
 | `span.metrics.skip` | boolean | `opt_in` | development | Hint set on a span by the producer to tell downstream span-metrics processors that this span is already accounted for in upstream span-metrics emissions and should be excluded from aggregation, to avoid double counting. |  |
 
 ## `obi.rpc.onc_rpc.server`

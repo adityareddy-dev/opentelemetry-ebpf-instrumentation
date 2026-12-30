@@ -33,9 +33,9 @@ func TestReceiverV2PeerAttributeSelection(t *testing.T) {
 		wantPeer                  bool
 	}{
 		{"default", "", "payments-db", false},
-		{"include", "{traces: {include: [service.peer.name]}}", "payments-db", true},
-		{"exclude", "{traces: {include: [service.peer.name], exclude: [service.peer.name]}}", "payments-db", false},
-		{"unknown peer", "{traces: {include: [service.peer.name]}}", "", false},
+		{"include", "{traces: {include: [server.service.name]}}", "payments-db", true},
+		{"exclude", "{traces: {include: [server.service.name], exclude: [server.service.name]}}", "payments-db", false},
+		{"unknown peer", "{traces: {include: [server.service.name]}}", "", false},
 		{"metric pattern", "{'http.*': {include: ['*']}}", "payments-db", false},
 		{"global wildcard", "{'*': {include: ['*']}}", "payments-db", true},
 	} {
@@ -96,7 +96,7 @@ func TestReceiverV2PeerAttributeSelection(t *testing.T) {
 			queue.Send([]request.Span{span})
 			require.Eventually(t, func() bool { return sink.SpanCount() == 1 }, 5*time.Second, 10*time.Millisecond)
 			got := sink.AllTraces()[0].ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
-			peer, exists := got.Attributes().Get("service.peer.name")
+			peer, exists := got.Attributes().Get("server.service.name")
 			require.Equal(t, test.wantPeer, exists)
 			if exists {
 				require.Equal(t, test.hostname, peer.Str())

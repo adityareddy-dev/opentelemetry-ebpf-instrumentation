@@ -25,7 +25,7 @@ attributes:
   select:
     traces:
       include:
-        - service.peer.name
+        - server.service.name
     http.server.request.duration:
       exclude:
         - http.route

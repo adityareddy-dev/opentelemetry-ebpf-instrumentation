@@ -228,6 +228,9 @@ func CloudRegion(val string) attribute.KeyValue {
 	return attribute.Key(attr.CloudRegion).String(val)
 }
 
+// PeerService returns the service.peer.name attribute.
+//
+// Deprecated: client spans carry server.service.name. Use semconv.ServerServiceName instead.
 func PeerService(val string) attribute.KeyValue {
 	return attr.ServicePeerName.OTEL().String(val)
 }

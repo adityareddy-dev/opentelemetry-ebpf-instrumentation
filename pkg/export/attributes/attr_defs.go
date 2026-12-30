@@ -584,7 +584,7 @@ func getDefinitions(
 
 				// Development-stability attributes, off by default so they do not hold
 				// back the stability of the span conventions that carry them.
-				attr.ServicePeerName:         false,
+				attr.ServerServiceName:       false,
 				attr.HTTPRequestBodySize:     false,
 				attr.HTTPResponseBodySize:    false,
 				attr.OBIHTTPResponseObserved: false,

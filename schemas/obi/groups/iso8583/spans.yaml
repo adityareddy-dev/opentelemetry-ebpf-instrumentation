@@ -44,7 +44,7 @@ spans:
     brief: An ISO 8583 exchange timed at the endpoint receiving the response.
     attributes:
       - ref_group: attributes.obi.iso8583.common
-      - ref: service.peer.name
+      - ref: server.service.name
         requirement_level: opt_in
 
   - type: obi.iso8583.server

@@ -12,7 +12,7 @@ attributes:
       # An include list replaces the default set, so the defaults are listed
       # alongside the opt-in attribute this suite needs.
       include:
-      - service.peer.name
+      - server.service.name
       - error.type
       - http.request.method_original
       - url.query

@@ -26,7 +26,7 @@ input:
     continue_after_success: true
 expected:
   traces:
-  - traceql: '{kind=client && name="GET /" && span.service.peer.name="www.google.com"}'
+  - traceql: '{kind=client && name="GET /" && span.server.service.name="www.google.com"}'
     match_spans:
     - name: GET /
   # server.address comes from the Host header, not X-Forwarded-Host.

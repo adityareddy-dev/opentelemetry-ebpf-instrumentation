@@ -196,7 +196,7 @@ var httpSpanOptional = []attr.Name{
 	attr.NetworkProtocolVersion,
 	attr.ErrorType,
 	attr.SkipSpanMetrics,
-	attr.ServicePeerName,
+	attr.ServerServiceName,
 }
 
 // emittedSpanCase is a span populated in every field the emitter reads for its
@@ -234,12 +234,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "grpc client",
-			absent:   []string{"service.peer.name", "rpc.method_original"},
+			absent:   []string{"server.service.name", "rpc.method_original"},
 			spanType: "obi.rpc.grpc.client",
 			span: &request.Span{
 				Type:         request.EventTypeGRPCClient,
@@ -257,7 +257,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
@@ -270,8 +270,8 @@ func emittedSpanCases() []emittedSpanCase {
 				HostPort:          9000,
 				ISO8583References: &request.ISO8583References{STAN: "000123", RRN: "00ABC1234567"},
 			},
-			optional: []attr.Name{attr.NetworkPeerAddress, attr.NetworkPeerPort, attr.SkipSpanMetrics, attr.ServicePeerName},
-			absent:   []string{"service.peer.name"},
+			optional: []attr.Name{attr.NetworkPeerAddress, attr.NetworkPeerPort, attr.SkipSpanMetrics, attr.ServerServiceName},
+			absent:   []string{"server.service.name"},
 		},
 		{
 			name:     "iso8583 server",
@@ -289,7 +289,7 @@ func emittedSpanCases() []emittedSpanCase {
 		},
 		{
 			name:     "onc rpc client",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.rpc.onc_rpc.client",
 			span: &request.Span{
 				Type:         request.EventTypeSunRPCClient,
@@ -311,13 +311,13 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			// NATS is the only broker that reports an envelope size.
 			name:     "nats producer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.nats.producer",
 			span: &request.Span{
 				Type:          request.EventTypeNATSClient,
@@ -334,14 +334,14 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			// Kafka reports the offset only on a process operation, so the
 			// producer group must not declare it.
 			name:     "kafka producer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.kafka.producer",
 			span: &request.Span{
 				Type:          request.EventTypeKafkaClient,
@@ -358,14 +358,14 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			// MQTT carries neither partition metadata nor an envelope size. A
 			// SUBSCRIBE names a subscription, not a destination.
 			name:     "mqtt consumer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.mqtt.consumer",
 			span: &request.Span{
 				Type:      request.EventTypeMQTTClient,
@@ -384,12 +384,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "jsonrpc client",
-			absent:   []string{"service.peer.name", "rpc.method_original"},
+			absent:   []string{"server.service.name", "rpc.method_original"},
 			spanType: "obi.jsonrpc.client",
 			span: &request.Span{
 				Type:                request.EventTypeHTTPClient,
@@ -420,12 +420,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.UserAgentOriginal,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "jsonrpc client service-qualified",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.jsonrpc.client",
 			span: &request.Span{
 				Type:                request.EventTypeHTTPClient,
@@ -457,7 +457,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.UserAgentOriginal,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
@@ -483,12 +483,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "amqp producer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.amqp.producer",
 			span: &request.Span{
 				Type:     request.EventTypeAMQPClient,
@@ -505,12 +505,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerPort,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "kafka consumer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.kafka.consumer",
 			span: &request.Span{
 				Type:          request.EventTypeKafkaClient,
@@ -529,13 +529,13 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerPort,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			// The kind follows the operation, not the side, so a server-side
 			// producer lands in the same group as a client-side one. It differs
-			// by one attribute: service.peer.name is appended only for the
+			// by one attribute: server.service.name is appended only for the
 			// client event types, which is why the group declares it as
 			// recommended rather than required.
 			name:     "kafka producer observed server-side",
@@ -556,13 +556,13 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
-			absent: []string{"service.peer.name"},
+			absent: []string{"server.service.name"},
 		},
 		{
 			name:     "mqtt producer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.mqtt.producer",
 			span: &request.Span{
 				Type:      request.EventTypeMQTTClient,
@@ -578,12 +578,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "nats consumer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.nats.consumer",
 			span: &request.Span{
 				Type:          request.EventTypeNATSClient,
@@ -600,12 +600,12 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
 			name:     "amqp consumer",
-			absent:   []string{"service.peer.name"},
+			absent:   []string{"server.service.name"},
 			spanType: "obi.messaging.amqp.consumer",
 			span: &request.Span{
 				Type:     request.EventTypeAMQPClient,
@@ -620,7 +620,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerAddress,
 				attr.NetworkPeerPort,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
@@ -657,7 +657,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
@@ -688,7 +688,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
@@ -721,7 +721,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 		{
@@ -753,7 +753,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkProtocolVersion,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 			// PublishBatch returns one message id per entry, so the span carries none.
 			absent: []string{"messaging.message.id"},
@@ -878,7 +878,7 @@ func emittedSpanCases() []emittedSpanCase {
 				attr.NetworkPeerPort,
 				attr.ErrorType,
 				attr.SkipSpanMetrics,
-				attr.ServicePeerName,
+				attr.ServerServiceName,
 			},
 		},
 	}

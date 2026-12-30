@@ -449,6 +449,8 @@ Compatible changes:
   candidate: const OpenAIRequestQuestions Name = "openai.request.questions"
 - go.opentelemetry.io/obi/pkg/export/attributes/names: ProcessPID: added
   candidate: const ProcessPID Name = "process.pid"
+- go.opentelemetry.io/obi/pkg/export/attributes/names: ServerServiceName: added
+  candidate: const ServerServiceName Name = "server.service.name"
 - go.opentelemetry.io/obi/pkg/export/imetrics: InternalMetricsConfig.MeterAttributes: added
   candidate: field MeterAttributes go.opentelemetry.io/otel/attribute.Set
 - go.opentelemetry.io/obi/pkg/export/imetrics: InternalMetricsConfig.MeterProvider: added

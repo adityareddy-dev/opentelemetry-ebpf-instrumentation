@@ -39,7 +39,7 @@ extensions:
                             - http.route
                     traces:
                         include:
-                            - service.peer.name
+                            - server.service.name
                         exclude: []
             exceptions:
                 enabled: false

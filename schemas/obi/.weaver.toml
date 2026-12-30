@@ -59,13 +59,15 @@ signal_type = "resource"
 # Accept the known namespace collisions OBI cannot avoid: the collector-contrib
 # servicegraph connector emits bare `server`/`client` labels, and netolly emits
 # `iface` alongside `iface.direction`, all colliding with upstream `*.address` /
-# `*.port` / `iface.direction` attributes. Scoped to those exact attribute
-# samples, so a collision on any other attribute still surfaces.
+# `*.port` / `server.service.name` / `iface.direction` attributes. Scoped to
+# those exact attribute samples, so a collision on any other attribute still
+# surfaces.
 [[live-check.finding_filters]]
 exclude = ["illegal_namespace"]
 sample_names = [
   "server.address",
   "server.port",
+  "server.service.name",
   "client.address",
   "client.port",
   "iface.direction",
